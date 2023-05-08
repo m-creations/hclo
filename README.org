@@ -1,0 +1,29 @@
+* HClO - A Common Lisp Web Server using H2O
+
+HClO, hypochloric acid is created by mixing Chlorine (Cl) and water (H2O). In
+this project, we mix Common Lisp (CL) with [[https://h2o.examp1e.net/][H2O, the optimised HTTP server]]: the
+HTTP part is handled by H2O and the reponse generation by your CL code.
+
+A small C library (libhclo) acts as a shim between both worlds.
+
+** Project structure
+
+The project contains some heterogenous parts:
+
+- ~vendor/h2o~: the latest H2O code, added with ~git subtree~ from its [[https://github.com/h2o/h2o][original
+  repo]] (the ~master~ branch is intended for public use and contains the latest
+  fixes)
+- ~libhclo/src~: the C shim library code and headers
+- ~libhclo/test~: tests for the C shim library
+- ~src~: the lisp sources
+- ~test~: the lisp tests
+
+** Licence
+
+GNU Affero General Public License, version 3 or later.
+
+The shared library =libhclo= links h2o and the libraries h2o bundles
+statically; =NOTICE= lists them and =LICENCES/= holds their licence
+texts.
+
+

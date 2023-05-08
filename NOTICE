@@ -1,0 +1,51 @@
+hclo
+Copyright © 2023-present m-creations GmbH
+
+hclo is published under the GNU Affero General Public License, version
+3 or later; its text is in LICENCE.
+
+
+The shared library libhclo contains the following third-party
+software, linked in from the static library of h2o (libh2o-evloop):
+
+- h2o, https://github.com/h2o/h2o.
+  Copyright (c) 2014 DeNA Co., Ltd.
+  MIT licence; its text is in LICENCES/h2o-LICENSE.
+- quicly, https://github.com/h2o/quicly.
+  Copyright (c) 2017 Fastly, Kazuho Oku.
+  MIT licence; its text is in LICENCES/quicly-LICENSE.
+- picotls, https://github.com/h2o/picotls.
+  Copyright (c) 2016 DeNA Co., Ltd., Kazuho Oku.
+  MIT licence; its text is in LICENCES/picotls-LICENSE.
+- picohttpparser, https://github.com/h2o/picohttpparser.
+  Copyright (c) 2009-2014 Kazuho Oku, Tokuhiro Matsuno, Daisuke Murase,
+  Shigeo Mitsunari.
+  Used under the MIT licence, one of its two licences; its text is in
+  LICENCES/picohttpparser-LICENSE.
+- cloexec.
+  Copyright (c) 2015 DeNA Co., Ltd.
+  MIT licence; its text is in LICENCES/cloexec-LICENSE.
+- libgkc.
+  Copyright (c) 2016 Fastly, Inc.
+  MIT licence; its text is in LICENCES/libgkc-LICENSE.
+- libyrmcds, https://github.com/cybozu/libyrmcds.
+  Copyright (c) 2013-2015, Cybozu et al.
+  BSD 2-clause licence; its text is in LICENCES/libyrmcds-COPYING.
+- hiredis, https://github.com/redis/hiredis.
+  Copyright (c) 2009-2011, Salvatore Sanfilippo.
+  Copyright (c) 2010-2011, Pieter Noordhuis.
+  BSD 3-clause licence; its text is in LICENCES/hiredis-COPYING.
+- cifra, https://github.com/ctz/cifra.
+  Dedicated to the public domain under CC0 1.0; the text is in
+  LICENCES/cifra-COPYING.
+- curve25519-donna, a file of cifra.
+  Copyright 2008, Google Inc.
+  BSD 3-clause licence; its text is in
+  LICENCES/curve25519-donna-LICENSE.
+- micro-ecc, https://github.com/kmackay/micro-ecc.
+  Copyright (c) 2014, Kenneth MacKay.
+  BSD 2-clause licence; its text is in LICENCES/micro-ecc-LICENSE.txt.
+
+libhclo/test/minunit.h is the classic MinUnit,
+http://www.jera.com/techinfo/jtns/jtn002.html, which is in the public
+domain.
