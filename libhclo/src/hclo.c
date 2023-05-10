@@ -1,0 +1,147 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+
+#include "hclo.h"
+
+#include <arpa/inet.h>
+#include <errno.h>
+#include <netinet/in.h>
+#include <signal.h>
+#include <string.h>
+#include <sys/socket.h>
+#include <unistd.h>
+
+#include <h2o.h>
+#include <h2o/socket/evloop.h>
+
+struct hclo_server {
+    h2o_globalconf_t config;
+    h2o_context_t ctx;
+    h2o_accept_ctx_t accept_ctx;
+    int ctx_initialized;
+};
+
+typedef struct {
+    h2o_handler_t super;
+    hclo_handler_fn cb;
+    int64_t handler_id;
+} hclo_internal_handler_t;
+
+static int hclo_dispatch(h2o_handler_t *self, h2o_req_t *req)
+{
+    hclo_internal_handler_t *h = (hclo_internal_handler_t *)self;
+    hclo_request_t creq = {
+        .method = {req->method.base, req->method.len},
+        .path = {req->path_normalized.base, req->path_normalized.len},
+        .query = {NULL, 0},
+        .body = {req->entity.base, req->entity.len},
+        .req_handle = req,
+    };
+
+    if (req->query_at != SIZE_MAX && req->query_at + 1 < req->path.len) {
+        creq.query.base = req->path.base + req->query_at + 1;
+        creq.query.len = req->path.len - req->query_at - 1;
+    }
+
+    h->cb(&creq, h->handler_id);
+    return 0;
+}
+
+hclo_server_t *hclo_server_create(void)
+{
+    hclo_server_t *server = h2o_mem_alloc(sizeof(*server));
+    memset(server, 0, sizeof(*server));
+    h2o_config_init(&server->config);
+    return server;
+}
+
+hclo_hostconf_t *hclo_add_host(hclo_server_t *server, const char *hostname, uint16_t port)
+{
+    h2o_hostconf_t *hostconf = h2o_config_register_host(&server->config, h2o_iovec_init(hostname, strlen(hostname)), port);
+    return (hclo_hostconf_t *)hostconf;
+}
+
+int hclo_register_path(hclo_hostconf_t *hostconf, const char *path, hclo_handler_fn cb, int64_t handler_id)
+{
+    h2o_pathconf_t *pathconf = h2o_config_register_path((h2o_hostconf_t *)hostconf, path, 0);
+    hclo_internal_handler_t *h = (hclo_internal_handler_t *)h2o_create_handler(pathconf, sizeof(*h));
+
+    h->super.on_req = hclo_dispatch;
+    h->cb = cb;
+    h->handler_id = handler_id;
+    return 0;
+}
+
+static void hclo_on_accept(h2o_socket_t *listener, const char *err)
+{
+    if (err != NULL)
+        return;
+
+    h2o_socket_t *sock = h2o_evloop_socket_accept(listener);
+    if (sock == NULL)
+        return;
+
+    h2o_accept((h2o_accept_ctx_t *)listener->data, sock);
+}
+
+int hclo_listen(hclo_server_t *server, const char *address, uint16_t port)
+{
+    struct sockaddr_in addr;
+    int fd, reuseaddr_flag = 1;
+
+    if (!server->ctx_initialized) {
+        h2o_context_init(&server->ctx, h2o_evloop_create(), &server->config);
+        server->accept_ctx.ctx = &server->ctx;
+        server->ctx_initialized = 1;
+    }
+    server->accept_ctx.hosts = server->config.hosts;
+
+    memset(&addr, 0, sizeof(addr));
+    addr.sin_family = AF_INET;
+    addr.sin_port = htons(port);
+    if (inet_pton(AF_INET, address, &addr.sin_addr) != 1) {
+        errno = EINVAL;
+        return -1;
+    }
+
+    if ((fd = socket(AF_INET, SOCK_STREAM, 0)) == -1)
+        return -1;
+
+    if (setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &reuseaddr_flag, sizeof(reuseaddr_flag)) != 0 ||
+        bind(fd, (struct sockaddr *)&addr, sizeof(addr)) != 0 || listen(fd, SOMAXCONN) != 0) {
+        int saved_errno = errno;
+        close(fd);
+        errno = saved_errno;
+        return -1;
+    }
+
+    h2o_socket_t *sock = h2o_evloop_socket_create(server->ctx.loop, fd, H2O_SOCKET_FLAG_DONT_READ);
+    sock->data = &server->accept_ctx;
+    h2o_socket_read_start(sock, hclo_on_accept);
+    return 0;
+}
+
+void hclo_run(hclo_server_t *server)
+{
+    signal(SIGPIPE, SIG_IGN);
+    while (h2o_evloop_run(server->ctx.loop, INT32_MAX) == 0)
+        ;
+}
+
+void hclo_respond(hclo_request_t *req, int status, const char *reason, const hclo_header_t *headers, size_t nheaders,
+                   const char *body, size_t body_len)
+{
+    h2o_req_t *hreq = (h2o_req_t *)req->req_handle;
+    static h2o_generator_t generator = {NULL, NULL};
+    h2o_iovec_t buf;
+    size_t i;
+
+    hreq->res.status = status;
+    hreq->res.reason = reason;
+    for (i = 0; i < nheaders; i++)
+        h2o_add_header_by_str(&hreq->pool, &hreq->res.headers, headers[i].name.base, headers[i].name.len, 1, NULL,
+                               headers[i].value.base, headers[i].value.len);
+
+    buf = h2o_strdup(&hreq->pool, body, body_len);
+    h2o_start_response(hreq, &generator);
+    h2o_send(hreq, &buf, 1, H2O_SEND_STATE_FINAL);
+}

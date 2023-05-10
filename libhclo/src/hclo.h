@@ -1,0 +1,59 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+
+#ifndef HCLO_H
+#define HCLO_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef struct hclo_server hclo_server_t;    /* opaque */
+typedef struct hclo_hostconf hclo_hostconf_t; /* opaque */
+
+typedef struct {
+    const char *base;
+    size_t len;
+} hclo_str_t;
+
+typedef struct {
+    hclo_str_t method;
+    hclo_str_t path;  /* normalized abs-path, no query string */
+    hclo_str_t query; /* base == NULL, len == 0 if the request has none */
+    hclo_str_t body;  /* base == NULL if the request has no entity */
+    void *req_handle;
+} hclo_request_t;
+
+typedef struct {
+    hclo_str_t name;
+    hclo_str_t value;
+} hclo_header_t;
+
+typedef void (*hclo_handler_fn)(hclo_request_t *req, int64_t handler_id);
+
+hclo_server_t *hclo_server_create(void);
+
+hclo_hostconf_t *hclo_add_host(hclo_server_t *server, const char *hostname, uint16_t port);
+
+int hclo_register_path(hclo_hostconf_t *hostconf, const char *path, hclo_handler_fn cb, int64_t handler_id);
+
+/* Binds and registers a listening socket on the server's event loop.
+ * Returns 0 on success, -1 on failure (errno set). */
+int hclo_listen(hclo_server_t *server, const char *address, uint16_t port);
+
+/* Runs the event loop. Never returns. */
+void hclo_run(hclo_server_t *server);
+
+/* Synchronous response: headers/body are copied into the request's pool
+ * before this returns, so the caller's buffers may be freed/reused
+ * immediately afterwards. */
+void hclo_respond(hclo_request_t *req, int status, const char *reason, const hclo_header_t *headers, size_t nheaders,
+                   const char *body, size_t body_len);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif
