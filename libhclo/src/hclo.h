@@ -10,8 +10,9 @@
 extern "C" {
 #endif
 
-typedef struct hclo_server hclo_server_t;    /* opaque */
+typedef struct hclo_server hclo_server_t;     /* opaque */
 typedef struct hclo_hostconf hclo_hostconf_t; /* opaque */
+typedef struct hclo_pending hclo_pending_t;   /* opaque */
 
 typedef struct {
     const char *base;
@@ -51,6 +52,18 @@ void hclo_run(hclo_server_t *server);
  * immediately afterwards. */
 void hclo_respond(hclo_request_t *req, int status, const char *reason, const hclo_header_t *headers, size_t nheaders,
                    const char *body, size_t body_len);
+
+/* Starts a deferred response for REQ and returns a handle to complete it
+ * later with hclo_complete_response. Sends nothing yet. The handle is valid
+ * for the lifetime of the request; after a client disconnect, completing
+ * it is a no-op. Event-loop thread only. */
+hclo_pending_t *hclo_defer_response(hclo_request_t *req);
+
+/* Completes a response previously started with hclo_defer_response. A
+ * no-op if the client disconnected in the meantime. Must be called at
+ * most once per PENDING. */
+void hclo_complete_response(hclo_pending_t *pending, int status, const char *reason, const hclo_header_t *headers,
+                             size_t nheaders, const char *body, size_t body_len);
 
 #ifdef __cplusplus
 }

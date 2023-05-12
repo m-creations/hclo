@@ -28,6 +28,56 @@ static void echo_handler(hclo_request_t *req, int64_t handler_id)
     hclo_respond(req, 200, "OK", headers, 1, body, (size_t)len);
 }
 
+static hclo_pending_t *g_hold_pending = NULL;
+static hclo_pending_t *g_cancelled_pending = NULL;
+
+static void defer_handler(hclo_request_t *req, int64_t handler_id)
+{
+    static const char body[] = "deferred hello\n";
+    hclo_pending_t *pending;
+
+    (void)handler_id;
+    pending = hclo_defer_response(req);
+    hclo_complete_response(pending, 200, "OK", NULL, 0, body, sizeof(body) - 1);
+}
+
+static void defer_hold_handler(hclo_request_t *req, int64_t handler_id)
+{
+    (void)handler_id;
+    g_hold_pending = hclo_defer_response(req);
+}
+
+static void trigger_handler(hclo_request_t *req, int64_t handler_id)
+{
+    static const char deferred_body[] = "deferred to A\n";
+    static const char body[] = "triggered\n";
+
+    (void)handler_id;
+    if (g_hold_pending != NULL) {
+        hclo_complete_response(g_hold_pending, 200, "OK", NULL, 0, deferred_body, sizeof(deferred_body) - 1);
+        g_hold_pending = NULL;
+    }
+    hclo_respond(req, 200, "OK", NULL, 0, body, sizeof(body) - 1);
+}
+
+static void defer_cancel_handler(hclo_request_t *req, int64_t handler_id)
+{
+    (void)handler_id;
+    g_cancelled_pending = hclo_defer_response(req);
+}
+
+static void complete_cancel_handler(hclo_request_t *req, int64_t handler_id)
+{
+    static const char stale_body[] = "stale completion, should not crash\n";
+    static const char body[] = "triggered\n";
+
+    (void)handler_id;
+    if (g_cancelled_pending != NULL)
+        hclo_complete_response(g_cancelled_pending, 200, "OK", NULL, 0, stale_body, sizeof(stale_body) - 1);
+
+    hclo_respond(req, 200, "OK", NULL, 0, body, sizeof(body) - 1);
+}
+
 static void *run_server(void *arg)
 {
     hclo_server_t *server = arg;
@@ -35,7 +85,7 @@ static void *run_server(void *arg)
     return NULL;
 }
 
-static size_t http_get(const char *target, char *out, size_t outsz)
+static int connect_and_send(const char *target)
 {
     int fd = -1;
 
@@ -61,14 +111,29 @@ static size_t http_get(const char *target, char *out, size_t outsz)
     char request[256];
     int req_len = snprintf(request, sizeof(request), "GET %s HTTP/1.1\r\nHost: default\r\nConnection: close\r\n\r\n", target);
     assert(write(fd, request, (size_t)req_len) == req_len);
+    return fd;
+}
 
+static size_t read_response(int fd, char *out, size_t outsz)
+{
     size_t total = 0;
     ssize_t n;
+
     while (total < outsz - 1 && (n = read(fd, out + total, outsz - 1 - total)) > 0)
         total += (size_t)n;
     out[total] = '\0';
     close(fd);
     return total;
+}
+
+static size_t http_get(const char *target, char *out, size_t outsz)
+{
+    return read_response(connect_and_send(target), out, outsz);
+}
+
+static void get_and_disconnect(const char *target)
+{
+    close(connect_and_send(target));
 }
 
 int main(void)
@@ -78,6 +143,11 @@ int main(void)
 
     assert(hclo_register_path(host, "/", echo_handler, 42) == 0);
     assert(hclo_register_path(host, "/other", echo_handler, 99) == 0);
+    assert(hclo_register_path(host, "/defer", defer_handler, 0) == 0);
+    assert(hclo_register_path(host, "/defer-hold", defer_hold_handler, 0) == 0);
+    assert(hclo_register_path(host, "/trigger", trigger_handler, 0) == 0);
+    assert(hclo_register_path(host, "/defer-cancel", defer_cancel_handler, 0) == 0);
+    assert(hclo_register_path(host, "/complete-cancel", complete_cancel_handler, 0) == 0);
     assert(hclo_listen(server, "127.0.0.1", TEST_PORT) == 0);
 
     pthread_t thread;
@@ -100,6 +170,33 @@ int main(void)
     assert(strstr(response, "query=a=1&b=2") != NULL);
 
     printf("PASS: per-path handler_id dispatch and query-string parsing both verified\n");
+
+    http_get("/defer", response, sizeof(response));
+    assert(strstr(response, "HTTP/1.1 200") != NULL);
+    assert(strstr(response, "deferred hello") != NULL);
+
+    printf("PASS: defer-response + complete-response basic mechanism verified\n");
+
+    int fd_a = connect_and_send("/defer-hold");
+
+    http_get("/trigger", response, sizeof(response));
+    assert(strstr(response, "HTTP/1.1 200") != NULL);
+    assert(strstr(response, "triggered") != NULL);
+
+    read_response(fd_a, response, sizeof(response));
+    assert(strstr(response, "HTTP/1.1 200") != NULL);
+    assert(strstr(response, "deferred to A") != NULL);
+
+    printf("PASS: deferred completion delivered to a separate, still-waiting client\n");
+
+    get_and_disconnect("/defer-cancel");
+    usleep(100000); /* give the evloop a moment, in case anything would notice the close */
+
+    http_get("/complete-cancel", response, sizeof(response));
+    assert(strstr(response, "HTTP/1.1 200") != NULL);
+    assert(strstr(response, "triggered") != NULL);
+
+    printf("PASS: completing an already-abandoned pending a second time does not crash\n");
 
     return 0;
 }

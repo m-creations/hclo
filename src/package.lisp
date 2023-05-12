@@ -17,6 +17,8 @@
            #:listen-on
            #:run
            #:respond
+           #:defer-response
+           #:complete-response
            #:request-method
            #:request-path
            #:request-query

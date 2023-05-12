@@ -51,7 +51,7 @@
       (cffi:foreign-alloc :uint8 :count 1)
       (cffi:foreign-alloc :uint8 :count (length octets) :initial-contents octets)))
 
-(defun respond (req status reason &key headers body)
+(defun %call-with-response-args (headers body thunk)
   (let* ((body-octets (%octets body))
          (nheaders (length headers))
          (freeing '()))
@@ -72,9 +72,23 @@
                          (hclo-ffi.accessors:hclo-header-t.value.len h) (length value-octets)))
           (let ((body-ptr (%alloc-octets body-octets)))
             (push body-ptr freeing)
-            (hclo-ffi.functions:hclo-respond req status reason c-headers nheaders body-ptr
-                                              (length body-octets))))
+            (funcall thunk c-headers nheaders body-ptr (length body-octets))))
       (dolist (p freeing) (cffi:foreign-free p)))))
+
+(defun respond (req status reason &key headers body)
+  (%call-with-response-args
+   headers body
+   (lambda (c-headers nheaders body-ptr body-len)
+     (hclo-ffi.functions:hclo-respond req status reason c-headers nheaders body-ptr body-len))))
+
+(defun defer-response (req)
+  (hclo-ffi.functions:hclo-defer-response req))
+
+(defun complete-response (pending status reason &key headers body)
+  (%call-with-response-args
+   headers body
+   (lambda (c-headers nheaders body-ptr body-len)
+     (hclo-ffi.functions:hclo-complete-response pending status reason c-headers nheaders body-ptr body-len))))
 
 (defun make-server ()
   (hclo-ffi.functions:hclo-server-create))

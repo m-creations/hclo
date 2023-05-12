@@ -127,11 +127,9 @@ void hclo_run(hclo_server_t *server)
         ;
 }
 
-void hclo_respond(hclo_request_t *req, int status, const char *reason, const hclo_header_t *headers, size_t nheaders,
-                   const char *body, size_t body_len)
+static void hclo_send(h2o_req_t *hreq, int status, const char *reason, const hclo_header_t *headers, size_t nheaders,
+                       const char *body, size_t body_len)
 {
-    h2o_req_t *hreq = (h2o_req_t *)req->req_handle;
-    static h2o_generator_t generator = {NULL, NULL};
     h2o_iovec_t buf;
     size_t i;
 
@@ -142,6 +140,54 @@ void hclo_respond(hclo_request_t *req, int status, const char *reason, const hcl
                                headers[i].value.base, headers[i].value.len);
 
     buf = h2o_strdup(&hreq->pool, body, body_len);
-    h2o_start_response(hreq, &generator);
     h2o_send(hreq, &buf, 1, H2O_SEND_STATE_FINAL);
+}
+
+void hclo_respond(hclo_request_t *req, int status, const char *reason, const hclo_header_t *headers, size_t nheaders,
+                   const char *body, size_t body_len)
+{
+    h2o_req_t *hreq = (h2o_req_t *)req->req_handle;
+    static h2o_generator_t generator = {NULL, NULL};
+
+    h2o_start_response(hreq, &generator);
+    hclo_send(hreq, status, reason, headers, nheaders, body, body_len);
+}
+
+struct hclo_pending {
+    h2o_generator_t super;
+    h2o_req_t *req;
+};
+
+static void hclo_pending_proceed(h2o_generator_t *self, h2o_req_t *req)
+{
+    (void)self;
+    (void)req;
+}
+
+static void hclo_pending_stop(h2o_generator_t *self, h2o_req_t *req)
+{
+    hclo_pending_t *pending = (hclo_pending_t *)self;
+    (void)req;
+    pending->req = NULL;
+}
+
+hclo_pending_t *hclo_defer_response(hclo_request_t *req)
+{
+    h2o_req_t *hreq = (h2o_req_t *)req->req_handle;
+    hclo_pending_t *pending = h2o_mem_alloc_pool(&hreq->pool, hclo_pending_t, 1);
+
+    pending->super.proceed = hclo_pending_proceed;
+    pending->super.stop = hclo_pending_stop;
+    pending->req = hreq;
+    h2o_start_response(hreq, &pending->super);
+    return pending;
+}
+
+void hclo_complete_response(hclo_pending_t *pending, int status, const char *reason, const hclo_header_t *headers,
+                             size_t nheaders, const char *body, size_t body_len)
+{
+    if (pending->req == NULL)
+        return;
+
+    hclo_send(pending->req, status, reason, headers, nheaders, body, body_len);
 }
