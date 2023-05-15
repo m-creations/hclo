@@ -65,6 +65,24 @@ hclo_pending_t *hclo_defer_response(hclo_request_t *req);
 void hclo_complete_response(hclo_pending_t *pending, int status, const char *reason, const hclo_header_t *headers,
                              size_t nheaders, const char *body, size_t body_len);
 
+/* Invoked once, from the event-loop thread, if the client disconnects
+ * before PENDING is completed -- see hclo_pending_on_cancel. */
+typedef void (*hclo_cancel_fn)(int64_t handler_id);
+
+/* Registers a callback that runs when the request of PENDING goes away
+ * before completion. Overwrites a callback registered earlier. */
+void hclo_pending_on_cancel(hclo_pending_t *pending, hclo_cancel_fn cb, int64_t handler_id);
+
+/* handler_id is opaque to the shim, round-tripped back to the caller --
+ * same convention as hclo_handler_fn. */
+typedef void (*hclo_wakeup_fn)(int64_t handler_id);
+
+/* Creates an eventfd, registers it on SERVER's event loop and returns its
+ * file descriptor, or -1 on failure (errno set). Any thread may wake the
+ * loop by writing an 8-byte counter to the descriptor; CB then runs on the
+ * event-loop thread. */
+int hclo_create_wakeup(hclo_server_t *server, hclo_wakeup_fn cb, int64_t handler_id);
+
 #ifdef __cplusplus
 }
 #endif

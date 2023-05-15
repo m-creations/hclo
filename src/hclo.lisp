@@ -101,3 +101,96 @@
 
 (defun run (server)
   (hclo-ffi.functions:hclo-run server))
+
+(defvar *wakeup-handlers* (make-array 4 :adjustable t :fill-pointer 0))
+
+(autowrap:defcallback wakeup-trampoline :void ((handler-id :long-long))
+  (handler-case
+      (funcall (aref *wakeup-handlers* handler-id))
+    (error (e)
+      (warn "hclo wakeup handler signaled ~a" e))))
+
+(defun create-wakeup (server fn)
+  (vector-push-extend fn *wakeup-handlers*)
+  (hclo-ffi.functions:hclo-create-wakeup server (autowrap:callback 'wakeup-trampoline)
+                                          (1- (fill-pointer *wakeup-handlers*))))
+
+(defun %signal-wakeup (fd)
+  (cffi:with-foreign-object (buf :uint64)
+    (setf (cffi:mem-ref buf :uint64) 1)
+    (cffi:foreign-funcall "write" :int fd :pointer buf :unsigned-long 8 :long)))
+
+(defstruct (%worker-pool (:conc-name %pool-))
+  (jobs '())
+  (lock (sb-thread:make-mutex :name "hclo-worker-pool-jobs"))
+  (cvar (sb-thread:make-waitqueue :name "hclo-worker-pool-jobs"))
+  (shutdown-p nil)
+  (threads '()))
+
+(defun %pool-loop (pool)
+  (loop
+    (let (job)
+      (sb-thread:with-mutex ((%pool-lock pool))
+        (loop until (or (%pool-jobs pool) (%pool-shutdown-p pool))
+              do (sb-thread:condition-wait (%pool-cvar pool) (%pool-lock pool)))
+        (when (%pool-shutdown-p pool)
+          (return-from %pool-loop))
+        (setf job (pop (%pool-jobs pool))))
+      (destructuring-bind (id . thunk) job
+        (%enqueue-result id (handler-case (cons :ok (funcall thunk))
+                              (error (e) (cons :error (princ-to-string e)))))))))
+
+(defun make-worker-pool (n)
+  (let ((pool (make-%worker-pool)))
+    (setf (%pool-threads pool)
+          (loop repeat n
+                collect (sb-thread:make-thread (lambda () (%pool-loop pool)) :name "hclo-worker")))
+    pool))
+
+(defun %submit-job (pool id thunk)
+  (sb-thread:with-mutex ((%pool-lock pool))
+    (push (cons id thunk) (%pool-jobs pool))
+    (sb-thread:condition-notify (%pool-cvar pool))))
+
+(defvar *pending-table* (make-hash-table))
+
+(defvar *next-request-id* 0)
+
+(defvar *async-queue* '())
+(defvar *async-queue-lock* (sb-thread:make-mutex :name "hclo-async-queue"))
+(defvar *async-wakeup-fd* nil)
+
+(defun %enqueue-result (id result)
+  (sb-thread:with-mutex (*async-queue-lock*)
+    (push (cons id result) *async-queue*))
+  (%signal-wakeup *async-wakeup-fd*))
+
+(defun %drain-async-queue ()
+  (loop
+    (let ((batch (sb-thread:with-mutex (*async-queue-lock*)
+                   (shiftf *async-queue* '()))))
+      (when (null batch)
+        (return))
+      (dolist (item (nreverse batch))
+        (destructuring-bind (id . result) item
+          (let ((entry (gethash id *pending-table*)))
+            (when entry
+              (remhash id *pending-table*)
+              (destructuring-bind (pending . completion-fn) entry
+                (handler-case (funcall completion-fn pending result)
+                  (error (e) (warn "hclo async completion signaled ~a" e)))))))))))
+
+(autowrap:defcallback cancel-trampoline :void ((id :long-long))
+  (remhash id *pending-table*))
+
+(defun start-async-worker-pool (server n)
+  (setf *async-wakeup-fd* (create-wakeup server #'%drain-async-queue))
+  (make-worker-pool n))
+
+(defun defer-async (pool req worker-fn completion-fn)
+  (let* ((id (incf *next-request-id*))
+         (pending (defer-response req)))
+    (setf (gethash id *pending-table*) (cons pending completion-fn))
+    (hclo-ffi.functions:hclo-pending-on-cancel pending (autowrap:callback 'cancel-trampoline) id)
+    (%submit-job pool id worker-fn)
+    pending))

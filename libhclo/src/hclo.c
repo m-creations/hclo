@@ -7,6 +7,7 @@
 #include <netinet/in.h>
 #include <signal.h>
 #include <string.h>
+#include <sys/eventfd.h>
 #include <sys/socket.h>
 #include <unistd.h>
 
@@ -83,16 +84,21 @@ static void hclo_on_accept(h2o_socket_t *listener, const char *err)
     h2o_accept((h2o_accept_ctx_t *)listener->data, sock);
 }
 
-int hclo_listen(hclo_server_t *server, const char *address, uint16_t port)
+static void hclo_ensure_ctx(hclo_server_t *server)
 {
-    struct sockaddr_in addr;
-    int fd, reuseaddr_flag = 1;
-
     if (!server->ctx_initialized) {
         h2o_context_init(&server->ctx, h2o_evloop_create(), &server->config);
         server->accept_ctx.ctx = &server->ctx;
         server->ctx_initialized = 1;
     }
+}
+
+int hclo_listen(hclo_server_t *server, const char *address, uint16_t port)
+{
+    struct sockaddr_in addr;
+    int fd, reuseaddr_flag = 1;
+
+    hclo_ensure_ctx(server);
     server->accept_ctx.hosts = server->config.hosts;
 
     memset(&addr, 0, sizeof(addr));
@@ -156,6 +162,8 @@ void hclo_respond(hclo_request_t *req, int status, const char *reason, const hcl
 struct hclo_pending {
     h2o_generator_t super;
     h2o_req_t *req;
+    hclo_cancel_fn cancel_cb;
+    int64_t cancel_handler_id;
 };
 
 static void hclo_pending_proceed(h2o_generator_t *self, h2o_req_t *req)
@@ -169,6 +177,14 @@ static void hclo_pending_stop(h2o_generator_t *self, h2o_req_t *req)
     hclo_pending_t *pending = (hclo_pending_t *)self;
     (void)req;
     pending->req = NULL;
+    if (pending->cancel_cb != NULL)
+        pending->cancel_cb(pending->cancel_handler_id);
+}
+
+void hclo_pending_on_cancel(hclo_pending_t *pending, hclo_cancel_fn cb, int64_t handler_id)
+{
+    pending->cancel_cb = cb;
+    pending->cancel_handler_id = handler_id;
 }
 
 hclo_pending_t *hclo_defer_response(hclo_request_t *req)
@@ -179,6 +195,8 @@ hclo_pending_t *hclo_defer_response(hclo_request_t *req)
     pending->super.proceed = hclo_pending_proceed;
     pending->super.stop = hclo_pending_stop;
     pending->req = hreq;
+    pending->cancel_cb = NULL; /* h2o_mem_alloc_pool does not zero memory */
+    pending->cancel_handler_id = 0;
     h2o_start_response(hreq, &pending->super);
     return pending;
 }
@@ -190,4 +208,39 @@ void hclo_complete_response(hclo_pending_t *pending, int status, const char *rea
         return;
 
     hclo_send(pending->req, status, reason, headers, nheaders, body, body_len);
+}
+
+typedef struct {
+    hclo_wakeup_fn cb;
+    int64_t handler_id;
+} hclo_wakeup_ctx_t;
+
+static void hclo_on_wakeup(h2o_socket_t *sock, const char *err)
+{
+    hclo_wakeup_ctx_t *ctx = (hclo_wakeup_ctx_t *)sock->data;
+
+    if (err != NULL)
+        return;
+
+    h2o_buffer_consume(&sock->input, sock->input->size);
+    ctx->cb(ctx->handler_id);
+}
+
+int hclo_create_wakeup(hclo_server_t *server, hclo_wakeup_fn cb, int64_t handler_id)
+{
+    int fd = eventfd(0, EFD_NONBLOCK);
+
+    if (fd == -1)
+        return -1;
+
+    hclo_ensure_ctx(server);
+
+    hclo_wakeup_ctx_t *ctx = h2o_mem_alloc(sizeof(*ctx));
+    ctx->cb = cb;
+    ctx->handler_id = handler_id;
+
+    h2o_socket_t *sock = h2o_evloop_socket_create(server->ctx.loop, fd, 0);
+    sock->data = ctx;
+    h2o_socket_read_start(sock, hclo_on_wakeup);
+    return fd;
 }

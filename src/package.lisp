@@ -22,4 +22,8 @@
            #:request-method
            #:request-path
            #:request-query
-           #:request-body))
+           #:request-body
+           #:create-wakeup
+           #:make-worker-pool
+           #:start-async-worker-pool
+           #:defer-async))

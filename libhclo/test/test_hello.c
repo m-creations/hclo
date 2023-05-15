@@ -3,6 +3,7 @@
 #include <assert.h>
 #include <netinet/in.h>
 #include <pthread.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/socket.h>
@@ -85,6 +86,64 @@ static void *run_server(void *arg)
     return NULL;
 }
 
+static pthread_mutex_t g_async_lock = PTHREAD_MUTEX_INITIALIZER;
+static hclo_pending_t *g_async_pending = NULL;
+static int g_wakeup_fd = -1;
+
+static void *async_worker(void *arg)
+{
+    (void)arg;
+    usleep(50000); /* stand-in for a slow query */
+
+    uint64_t one = 1;
+    assert(write(g_wakeup_fd, &one, sizeof(one)) == sizeof(one));
+    return NULL;
+}
+
+static void async_handler(hclo_request_t *req, int64_t handler_id)
+{
+    pthread_t worker;
+
+    (void)handler_id;
+    pthread_mutex_lock(&g_async_lock);
+    g_async_pending = hclo_defer_response(req);
+    pthread_mutex_unlock(&g_async_lock);
+
+    assert(pthread_create(&worker, NULL, async_worker, NULL) == 0);
+    pthread_detach(worker);
+}
+
+static void on_async_wakeup(int64_t handler_id)
+{
+    static const char body[] = "async result\n";
+    hclo_pending_t *pending;
+
+    (void)handler_id;
+    pthread_mutex_lock(&g_async_lock);
+    pending = g_async_pending;
+    g_async_pending = NULL;
+    pthread_mutex_unlock(&g_async_lock);
+
+    if (pending != NULL)
+        hclo_complete_response(pending, 200, "OK", NULL, 0, body, sizeof(body) - 1);
+}
+
+static int g_cancel_wired = 0;
+
+static void on_cancel_noop(int64_t handler_id)
+{
+    (void)handler_id;
+}
+
+static void cancel_wiring_handler(hclo_request_t *req, int64_t handler_id)
+{
+    hclo_pending_t *pending = hclo_defer_response(req);
+    (void)handler_id;
+    hclo_pending_on_cancel(pending, on_cancel_noop, 0);
+    g_cancel_wired = 1;
+    hclo_complete_response(pending, 200, "OK", NULL, 0, "ok\n", 3);
+}
+
 static int connect_and_send(const char *target)
 {
     int fd = -1;
@@ -148,7 +207,12 @@ int main(void)
     assert(hclo_register_path(host, "/trigger", trigger_handler, 0) == 0);
     assert(hclo_register_path(host, "/defer-cancel", defer_cancel_handler, 0) == 0);
     assert(hclo_register_path(host, "/complete-cancel", complete_cancel_handler, 0) == 0);
+    assert(hclo_register_path(host, "/async", async_handler, 0) == 0);
+    assert(hclo_register_path(host, "/cancel-wiring", cancel_wiring_handler, 0) == 0);
     assert(hclo_listen(server, "127.0.0.1", TEST_PORT) == 0);
+
+    g_wakeup_fd = hclo_create_wakeup(server, on_async_wakeup, 0);
+    assert(g_wakeup_fd != -1);
 
     pthread_t thread;
     assert(pthread_create(&thread, NULL, run_server, server) == 0);
@@ -197,6 +261,18 @@ int main(void)
     assert(strstr(response, "triggered") != NULL);
 
     printf("PASS: completing an already-abandoned pending a second time does not crash\n");
+
+    http_get("/async", response, sizeof(response));
+    assert(strstr(response, "HTTP/1.1 200") != NULL);
+    assert(strstr(response, "async result") != NULL);
+
+    printf("PASS: worker thread + eventfd wakeup delivered a deferred response\n");
+
+    http_get("/cancel-wiring", response, sizeof(response));
+    assert(strstr(response, "HTTP/1.1 200") != NULL);
+    assert(g_cancel_wired);
+
+    printf("PASS: hclo_pending_on_cancel wiring accepted without crashing\n");
 
     return 0;
 }
