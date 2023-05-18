@@ -13,6 +13,7 @@ extern "C" {
 typedef struct hclo_server hclo_server_t;     /* opaque */
 typedef struct hclo_hostconf hclo_hostconf_t; /* opaque */
 typedef struct hclo_pending hclo_pending_t;   /* opaque */
+typedef struct hclo_tls_ctx hclo_tls_ctx_t;   /* opaque */
 
 typedef struct {
     const char *base;
@@ -43,6 +44,35 @@ int hclo_register_path(hclo_hostconf_t *hostconf, const char *path, hclo_handler
 /* Binds and registers a listening socket on the server's event loop.
  * Returns 0 on success, -1 on failure (errno set). */
 int hclo_listen(hclo_server_t *server, const char *address, uint16_t port);
+
+/* CERT_CHAIN_FILE and PRIVATE_KEY_FILE are required (PEM). Every other
+ * field is optional; its zero value is the default:
+ *
+ * - min_version/max_version: 0 means TLS 1.2 as the floor and no ceiling.
+ *   Otherwise a raw OpenSSL *_VERSION value (0x0304 for TLS 1.3).
+ * - cipher_suite/cipher_suite_tls1_3: NULL means OpenSSL's default list.
+ * - server_cipher_preference: 0 means the client's order wins, nonzero
+ *   the server's.
+ * - client_ca_file: NULL means no client certificate. Otherwise a PEM
+ *   file of every trusted CA or client certificate; a client without a
+ *   certificate then fails the handshake. */
+typedef struct {
+    const char *cert_chain_file;
+    const char *private_key_file;
+    uint16_t min_version;
+    uint16_t max_version;
+    const char *cipher_suite;
+    const char *cipher_suite_tls1_3;
+    int server_cipher_preference;
+    const char *client_ca_file;
+} hclo_tls_config_t;
+
+/* Registers ALPN (http/1.1 only). Returns NULL on failure. */
+hclo_tls_ctx_t *hclo_tls_ctx_create(const hclo_tls_config_t *config);
+
+/* Same as hclo_listen, but the listener terminates TLS using TLS_CTX before
+ * handing requests to h2o. TLS_CTX must outlive SERVER. */
+int hclo_listen_tls(hclo_server_t *server, const char *address, uint16_t port, hclo_tls_ctx_t *tls_ctx);
 
 /* Runs the event loop. Never returns. */
 void hclo_run(hclo_server_t *server);

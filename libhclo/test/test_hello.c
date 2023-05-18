@@ -5,6 +5,7 @@
 #include <pthread.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
 #include <unistd.h>
@@ -12,6 +13,15 @@
 #include "hclo.h"
 
 #define TEST_PORT 17890
+#define TLS_TEST_PORT 17891
+#define TLS_MINVERSION_TEST_PORT 17901
+#define TLS_CIPHER_TEST_PORT 17902
+#define TLS_MTLS_TEST_PORT 17903
+#define TLS_MAXVERSION_TEST_PORT 17905
+
+/* raw OpenSSL *_VERSION values */
+#define HCLO_TEST_TLS1_2 0x0303
+#define HCLO_TEST_TLS1_3 0x0304
 
 static void echo_handler(hclo_request_t *req, int64_t handler_id)
 {
@@ -211,6 +221,67 @@ int main(void)
     assert(hclo_register_path(host, "/cancel-wiring", cancel_wiring_handler, 0) == 0);
     assert(hclo_listen(server, "127.0.0.1", TEST_PORT) == 0);
 
+    /* self-signed certificate, generated per test run */
+    assert(system("openssl req -x509 -newkey rsa:2048 -nodes "
+                   "-keyout build/tls_test_key.pem -out build/tls_test_cert.pem "
+                   "-days 1 -subj /CN=localhost >/dev/null 2>&1") == 0);
+    hclo_tls_config_t tls_config = {
+        .cert_chain_file = "build/tls_test_cert.pem",
+        .private_key_file = "build/tls_test_key.pem",
+    };
+    hclo_tls_ctx_t *tls_ctx = hclo_tls_ctx_create(&tls_config);
+    assert(tls_ctx != NULL);
+    assert(hclo_listen_tls(server, "127.0.0.1", TLS_TEST_PORT, tls_ctx) == 0);
+
+    /* min_version: a client capped below it is rejected */
+    hclo_tls_config_t minver_config = {
+        .cert_chain_file = "build/tls_test_cert.pem",
+        .private_key_file = "build/tls_test_key.pem",
+        .min_version = HCLO_TEST_TLS1_3,
+    };
+    hclo_tls_ctx_t *minver_tls_ctx = hclo_tls_ctx_create(&minver_config);
+    assert(minver_tls_ctx != NULL);
+    assert(hclo_listen_tls(server, "127.0.0.1", TLS_MINVERSION_TEST_PORT, minver_tls_ctx) == 0);
+
+    /* cipher_suite: the configured cipher is the one negotiated */
+    hclo_tls_config_t cipher_config = {
+        .cert_chain_file = "build/tls_test_cert.pem",
+        .private_key_file = "build/tls_test_key.pem",
+        .cipher_suite = "ECDHE-RSA-AES256-GCM-SHA384",
+    };
+    hclo_tls_ctx_t *cipher_tls_ctx = hclo_tls_ctx_create(&cipher_config);
+    assert(cipher_tls_ctx != NULL);
+    assert(hclo_listen_tls(server, "127.0.0.1", TLS_CIPHER_TEST_PORT, cipher_tls_ctx) == 0);
+
+    /* max_version: a client offering only a higher version is rejected */
+    hclo_tls_config_t maxver_config = {
+        .cert_chain_file = "build/tls_test_cert.pem",
+        .private_key_file = "build/tls_test_key.pem",
+        .max_version = HCLO_TEST_TLS1_2,
+    };
+    hclo_tls_ctx_t *maxver_tls_ctx = hclo_tls_ctx_create(&maxver_config);
+    assert(maxver_tls_ctx != NULL);
+    assert(hclo_listen_tls(server, "127.0.0.1", TLS_MAXVERSION_TEST_PORT, maxver_tls_ctx) == 0);
+
+    /* client_ca_file: a CA and a client certificate it signs */
+    assert(system("openssl req -x509 -newkey rsa:2048 -nodes "
+                   "-keyout build/tls_test_ca_key.pem -out build/tls_test_ca_cert.pem "
+                   "-days 1 -subj /CN=test-ca >/dev/null 2>&1") == 0);
+    assert(system("openssl req -newkey rsa:2048 -nodes "
+                   "-keyout build/tls_test_client_key.pem -out build/tls_test_client_csr.pem "
+                   "-subj /CN=test-client >/dev/null 2>&1") == 0);
+    assert(system("openssl x509 -req -in build/tls_test_client_csr.pem "
+                   "-CA build/tls_test_ca_cert.pem -CAkey build/tls_test_ca_key.pem -CAcreateserial "
+                   "-out build/tls_test_client_cert.pem -days 1 >/dev/null 2>&1") == 0);
+    hclo_tls_config_t mtls_config = {
+        .cert_chain_file = "build/tls_test_cert.pem",
+        .private_key_file = "build/tls_test_key.pem",
+        .client_ca_file = "build/tls_test_ca_cert.pem",
+    };
+    hclo_tls_ctx_t *mtls_tls_ctx = hclo_tls_ctx_create(&mtls_config);
+    assert(mtls_tls_ctx != NULL);
+    assert(hclo_listen_tls(server, "127.0.0.1", TLS_MTLS_TEST_PORT, mtls_tls_ctx) == 0);
+
     g_wakeup_fd = hclo_create_wakeup(server, on_async_wakeup, 0);
     assert(g_wakeup_fd != -1);
 
@@ -273,6 +344,94 @@ int main(void)
     assert(g_cancel_wired);
 
     printf("PASS: hclo_pending_on_cancel wiring accepted without crashing\n");
+
+    {
+        char cmd[128];
+        snprintf(cmd, sizeof(cmd), "curl -sk https://127.0.0.1:%d/", TLS_TEST_PORT);
+        FILE *p = popen(cmd, "r");
+        assert(p != NULL);
+        size_t n = fread(response, 1, sizeof(response) - 1, p);
+        response[n] = '\0';
+        assert(pclose(p) == 0);
+        assert(strstr(response, "id=42") != NULL);
+    }
+
+    printf("PASS: hclo_listen_tls serves HTTPS over HTTP/1.1 (curl -k), plain listener unaffected\n");
+
+    {
+        char cmd[160];
+        snprintf(cmd, sizeof(cmd), "curl -sk --tlsv1.2 --tls-max 1.2 https://127.0.0.1:%d/", TLS_MINVERSION_TEST_PORT);
+        FILE *p = popen(cmd, "r");
+        assert(p != NULL);
+        fread(response, 1, sizeof(response) - 1, p);
+        assert(pclose(p) != 0); /* client capped at TLS1.2 must fail against a TLS1.3 floor */
+    }
+
+    printf("PASS: min_version floor rejects a client capped below it\n");
+
+    {
+        char cmd[220];
+        snprintf(cmd, sizeof(cmd),
+                 "curl -sk -v --tlsv1.2 --tls-max 1.2 --ciphers ECDHE-RSA-AES256-GCM-SHA384 "
+                 "https://127.0.0.1:%d/ 2>&1",
+                 TLS_CIPHER_TEST_PORT);
+        FILE *p = popen(cmd, "r");
+        assert(p != NULL);
+        size_t n = fread(response, 1, sizeof(response) - 1, p);
+        response[n] = '\0';
+        assert(pclose(p) == 0);
+        assert(strstr(response, "ECDHE-RSA-AES256-GCM-SHA384") != NULL);
+    }
+
+    /* a client offering only an excluded cipher must fail */
+    {
+        char cmd[200];
+        snprintf(cmd, sizeof(cmd),
+                 "curl -sk --tlsv1.2 --tls-max 1.2 --ciphers ECDHE-RSA-AES128-GCM-SHA256 "
+                 "https://127.0.0.1:%d/",
+                 TLS_CIPHER_TEST_PORT);
+        FILE *p = popen(cmd, "r");
+        assert(p != NULL);
+        fread(response, 1, sizeof(response) - 1, p);
+        assert(pclose(p) != 0); /* excluded cipher must be rejected */
+    }
+
+    printf("PASS: cipher_suite pins the negotiated pre-TLS1.3 cipher\n");
+
+    {
+        char cmd[160];
+        snprintf(cmd, sizeof(cmd), "curl -sk --tlsv1.3 --tls-max 1.3 https://127.0.0.1:%d/", TLS_MAXVERSION_TEST_PORT);
+        FILE *p = popen(cmd, "r");
+        assert(p != NULL);
+        fread(response, 1, sizeof(response) - 1, p);
+        assert(pclose(p) != 0); /* no version overlap => must fail */
+    }
+
+    printf("PASS: max_version ceiling rejects a client offering only above it\n");
+
+    {
+        char cmd[300];
+        snprintf(cmd, sizeof(cmd),
+                 "curl -sk --cert build/tls_test_client_cert.pem --key build/tls_test_client_key.pem "
+                 "https://127.0.0.1:%d/",
+                 TLS_MTLS_TEST_PORT);
+        FILE *p = popen(cmd, "r");
+        assert(p != NULL);
+        size_t n = fread(response, 1, sizeof(response) - 1, p);
+        response[n] = '\0';
+        assert(pclose(p) == 0);
+        assert(strstr(response, "id=42") != NULL);
+    }
+    {
+        char cmd[128];
+        snprintf(cmd, sizeof(cmd), "curl -sk https://127.0.0.1:%d/", TLS_MTLS_TEST_PORT);
+        FILE *p = popen(cmd, "r");
+        assert(p != NULL);
+        fread(response, 1, sizeof(response) - 1, p);
+        assert(pclose(p) != 0); /* no client cert presented => must fail */
+    }
+
+    printf("PASS: client_ca_file requires a client cert, rejects requests without one\n");
 
     return 0;
 }

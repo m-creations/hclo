@@ -11,14 +11,20 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
+#include <openssl/ssl.h>
+#include <openssl/x509_vfy.h>
+
 #include <h2o.h>
 #include <h2o/socket/evloop.h>
 
 struct hclo_server {
     h2o_globalconf_t config;
     h2o_context_t ctx;
-    h2o_accept_ctx_t accept_ctx;
     int ctx_initialized;
+};
+
+struct hclo_tls_ctx {
+    SSL_CTX *ssl_ctx;
 };
 
 typedef struct {
@@ -88,18 +94,22 @@ static void hclo_ensure_ctx(hclo_server_t *server)
 {
     if (!server->ctx_initialized) {
         h2o_context_init(&server->ctx, h2o_evloop_create(), &server->config);
-        server->accept_ctx.ctx = &server->ctx;
         server->ctx_initialized = 1;
     }
 }
 
-int hclo_listen(hclo_server_t *server, const char *address, uint16_t port)
+static int hclo_listen_common(hclo_server_t *server, const char *address, uint16_t port, SSL_CTX *ssl_ctx)
 {
     struct sockaddr_in addr;
     int fd, reuseaddr_flag = 1;
 
     hclo_ensure_ctx(server);
-    server->accept_ctx.hosts = server->config.hosts;
+
+    h2o_accept_ctx_t *accept_ctx = h2o_mem_alloc(sizeof(*accept_ctx));
+    memset(accept_ctx, 0, sizeof(*accept_ctx));
+    accept_ctx->ctx = &server->ctx;
+    accept_ctx->hosts = server->config.hosts;
+    accept_ctx->ssl_ctx = ssl_ctx;
 
     memset(&addr, 0, sizeof(addr));
     addr.sin_family = AF_INET;
@@ -121,9 +131,64 @@ int hclo_listen(hclo_server_t *server, const char *address, uint16_t port)
     }
 
     h2o_socket_t *sock = h2o_evloop_socket_create(server->ctx.loop, fd, H2O_SOCKET_FLAG_DONT_READ);
-    sock->data = &server->accept_ctx;
+    sock->data = accept_ctx;
     h2o_socket_read_start(sock, hclo_on_accept);
     return 0;
+}
+
+int hclo_listen(hclo_server_t *server, const char *address, uint16_t port)
+{
+    return hclo_listen_common(server, address, port, NULL);
+}
+
+hclo_tls_ctx_t *hclo_tls_ctx_create(const hclo_tls_config_t *config)
+{
+    SSL_CTX *ssl_ctx = SSL_CTX_new(TLS_server_method());
+
+    if (ssl_ctx == NULL)
+        return NULL;
+
+    SSL_CTX_set_min_proto_version(ssl_ctx, config->min_version != 0 ? config->min_version : TLS1_2_VERSION);
+    if (config->max_version != 0)
+        SSL_CTX_set_max_proto_version(ssl_ctx, config->max_version);
+
+    if (SSL_CTX_use_certificate_chain_file(ssl_ctx, config->cert_chain_file) != 1 ||
+        SSL_CTX_use_PrivateKey_file(ssl_ctx, config->private_key_file, SSL_FILETYPE_PEM) != 1) {
+        SSL_CTX_free(ssl_ctx);
+        return NULL;
+    }
+
+    if (config->cipher_suite != NULL && SSL_CTX_set_cipher_list(ssl_ctx, config->cipher_suite) != 1) {
+        SSL_CTX_free(ssl_ctx);
+        return NULL;
+    }
+    if (config->cipher_suite_tls1_3 != NULL && SSL_CTX_set_ciphersuites(ssl_ctx, config->cipher_suite_tls1_3) != 1) {
+        SSL_CTX_free(ssl_ctx);
+        return NULL;
+    }
+    if (config->server_cipher_preference)
+        SSL_CTX_set_options(ssl_ctx, SSL_OP_CIPHER_SERVER_PREFERENCE);
+
+    if (config->client_ca_file != NULL) {
+        SSL_CTX_set_verify(ssl_ctx, SSL_VERIFY_PEER | SSL_VERIFY_FAIL_IF_NO_PEER_CERT, NULL);
+        if (SSL_CTX_load_verify_locations(ssl_ctx, config->client_ca_file, NULL) != 1) {
+            SSL_CTX_free(ssl_ctx);
+            return NULL;
+        }
+        X509_VERIFY_PARAM_set_flags(SSL_CTX_get0_param(ssl_ctx), X509_V_FLAG_PARTIAL_CHAIN);
+    }
+
+    static const h2o_iovec_t hclo_alpn_protocols[] = {{H2O_STRLIT("http/1.1")}, {NULL, 0}};
+    h2o_ssl_register_alpn_protocols(ssl_ctx, hclo_alpn_protocols);
+
+    hclo_tls_ctx_t *tls_ctx = h2o_mem_alloc(sizeof(*tls_ctx));
+    tls_ctx->ssl_ctx = ssl_ctx;
+    return tls_ctx;
+}
+
+int hclo_listen_tls(hclo_server_t *server, const char *address, uint16_t port, hclo_tls_ctx_t *tls_ctx)
+{
+    return hclo_listen_common(server, address, port, tls_ctx->ssl_ctx);
 }
 
 void hclo_run(hclo_server_t *server)

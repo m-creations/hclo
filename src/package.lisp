@@ -15,6 +15,8 @@
            #:add-host
            #:register-handler
            #:listen-on
+           #:make-tls-context
+           #:listen-on-tls
            #:run
            #:respond
            #:defer-response

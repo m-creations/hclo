@@ -99,6 +99,38 @@
 (defun listen-on (server address port)
   (hclo-ffi.functions:hclo-listen server address port))
 
+(defparameter *tls-versions*
+  '((:tls1.2 . #x0303) (:tls1.3 . #x0304)))
+
+(defun %tls-version (keyword)
+  (if keyword
+      (or (cdr (assoc keyword *tls-versions*))
+          (error "Unknown TLS version ~s, expected one of ~s" keyword (mapcar #'car *tls-versions*)))
+      0))
+
+(defun make-tls-context (cert-chain-file private-key-file
+                          &key min-version max-version cipher-suite cipher-suite-tls1.3
+                            server-cipher-preference client-ca-file)
+  (let ((freeing '()))
+    (flet ((%str (s) (if s (let ((p (cffi:foreign-string-alloc s))) (push p freeing) p) (cffi:null-pointer))))
+      (unwind-protect
+          (autowrap:with-alloc (config 'hclo-ffi:hclo-tls-config-t)
+            (setf (hclo-ffi.accessors:hclo-tls-config-t.cert-chain-file config) (%str cert-chain-file)
+                  (hclo-ffi.accessors:hclo-tls-config-t.private-key-file config) (%str private-key-file)
+                  (hclo-ffi.accessors:hclo-tls-config-t.min-version config) (%tls-version min-version)
+                  (hclo-ffi.accessors:hclo-tls-config-t.max-version config) (%tls-version max-version)
+                  (hclo-ffi.accessors:hclo-tls-config-t.cipher-suite config) (%str cipher-suite)
+                  (hclo-ffi.accessors:hclo-tls-config-t.cipher-suite-tls1-3 config) (%str cipher-suite-tls1.3)
+                  (hclo-ffi.accessors:hclo-tls-config-t.server-cipher-preference config) (if server-cipher-preference 1 0)
+                  (hclo-ffi.accessors:hclo-tls-config-t.client-ca-file config) (%str client-ca-file))
+            (let ((ctx (hclo-ffi.functions:hclo-tls-ctx-create config)))
+              (unless (cffi:null-pointer-p (autowrap:ptr ctx))
+                ctx)))
+        (dolist (p freeing) (cffi:foreign-string-free p))))))
+
+(defun listen-on-tls (server address port tls-context)
+  (hclo-ffi.functions:hclo-listen-tls server address port tls-context))
+
 (defun run (server)
   (hclo-ffi.functions:hclo-run server))
 

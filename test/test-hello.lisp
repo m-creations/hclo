@@ -17,6 +17,18 @@
 (defparameter *test-port-4* 17894)
 (defparameter *test-port-5* 17895)
 (defparameter *test-port-6* 17896)
+(defparameter *test-port-7* 17897)
+(defparameter *test-port-8* 17898)
+(defparameter *test-port-9* 17899)
+(defparameter *test-port-10* 17900)
+(defparameter *test-port-11* 17904)
+(defparameter *test-port-12* 17905)
+
+(defun run-curl (args)
+  (multiple-value-bind (output error-output exit-code)
+      (uiop:run-program (cons "curl" args) :output :string :error-output :output :ignore-error-status t)
+    (declare (ignore error-output))
+    (values output exit-code)))
 
 (defun connect-and-send (port target)
   (let ((socket nil))
@@ -201,5 +213,161 @@
             do (let ((response (read-response stream)))
                  (is (search "200" response))
                  (is (search (format nil "result-~d" i) response)))))))
+
+(deftest tls-context-bad-paths-returns-nil ()
+  (is (null (hclo:make-tls-context "/nonexistent/cert.pem" "/nonexistent/key.pem"))))
+
+(deftest tls-listener-serves-https ()
+  (let* ((server (hclo:make-server))
+         (host (hclo:add-host server "default" 65535))
+         (cert (format nil "/tmp/hclo-test-tls-cert-~d.pem" (sb-unix:unix-getpid)))
+         (key (format nil "/tmp/hclo-test-tls-key-~d.pem" (sb-unix:unix-getpid))))
+    (hclo:register-handler host "/" (echo-handler 42))
+    (is (zerop (hclo:listen-on server "127.0.0.1" *test-port-7*)))
+
+    (uiop:run-program (list "openssl" "req" "-x509" "-newkey" "rsa:2048" "-nodes"
+                             "-keyout" key "-out" cert "-days" "1" "-subj" "/CN=localhost")
+                       :error-output nil)
+    (unwind-protect
+        (let ((tls-context (hclo:make-tls-context cert key)))
+          (is tls-context)
+          (is (zerop (hclo:listen-on-tls server "127.0.0.1" *test-port-8* tls-context)))
+          (sb-thread:make-thread (lambda () (hclo:run server)) :name "hclo-evloop-7")
+
+          (let ((response (uiop:run-program
+                            (list "curl" "-sk" "--http1.1"
+                                  (format nil "https://127.0.0.1:~d/" *test-port-8*))
+                            :output :string)))
+            (is (search "id=42" response)))
+
+          (let ((response (http-get *test-port-7* "/")))
+            (is (search "200" response))
+            (is (search "id=42" response))))
+      (ignore-errors (delete-file cert))
+      (ignore-errors (delete-file key)))))
+
+(deftest tls-min-version-floor-rejects-old-client ()
+  (let* ((server (hclo:make-server))
+         (host (hclo:add-host server "default" 65535))
+         (cert (format nil "/tmp/hclo-test-tls9-cert-~d.pem" (sb-unix:unix-getpid)))
+         (key (format nil "/tmp/hclo-test-tls9-key-~d.pem" (sb-unix:unix-getpid))))
+    (hclo:register-handler host "/" (echo-handler 42))
+    (uiop:run-program (list "openssl" "req" "-x509" "-newkey" "rsa:2048" "-nodes"
+                             "-keyout" key "-out" cert "-days" "1" "-subj" "/CN=localhost")
+                       :error-output nil)
+    (unwind-protect
+        (let ((tls-context (hclo:make-tls-context cert key :min-version :tls1.3)))
+          (is tls-context)
+          (is (zerop (hclo:listen-on-tls server "127.0.0.1" *test-port-9* tls-context)))
+          (sb-thread:make-thread (lambda () (hclo:run server)) :name "hclo-evloop-9")
+
+          (multiple-value-bind (response exit-code)
+              (run-curl (list "-sk" "--tlsv1.2" "--tls-max" "1.2"
+                              (format nil "https://127.0.0.1:~d/" *test-port-9*)))
+            (declare (ignore response))
+            (is (not (zerop exit-code)))))
+      (ignore-errors (delete-file cert))
+      (ignore-errors (delete-file key)))))
+
+(deftest tls-cipher-suite-pins-negotiated-cipher ()
+  (let* ((server (hclo:make-server))
+         (host (hclo:add-host server "default" 65535))
+         (cert (format nil "/tmp/hclo-test-tls10-cert-~d.pem" (sb-unix:unix-getpid)))
+         (key (format nil "/tmp/hclo-test-tls10-key-~d.pem" (sb-unix:unix-getpid))))
+    (hclo:register-handler host "/" (echo-handler 42))
+    (uiop:run-program (list "openssl" "req" "-x509" "-newkey" "rsa:2048" "-nodes"
+                             "-keyout" key "-out" cert "-days" "1" "-subj" "/CN=localhost")
+                       :error-output nil)
+    (unwind-protect
+        (let ((tls-context (hclo:make-tls-context cert key :cipher-suite "ECDHE-RSA-AES256-GCM-SHA384")))
+          (is tls-context)
+          (is (zerop (hclo:listen-on-tls server "127.0.0.1" *test-port-10* tls-context)))
+          (sb-thread:make-thread (lambda () (hclo:run server)) :name "hclo-evloop-10")
+
+          (multiple-value-bind (response exit-code)
+              (run-curl (list "-sk" "-v" "--tlsv1.2" "--tls-max" "1.2"
+                              "--ciphers" "ECDHE-RSA-AES256-GCM-SHA384"
+                              (format nil "https://127.0.0.1:~d/" *test-port-10*)))
+            (is (zerop exit-code))
+            (is (search "ECDHE-RSA-AES256-GCM-SHA384" response)))
+
+          ;; a client offering only an excluded cipher must fail
+          (multiple-value-bind (response exit-code)
+              (run-curl (list "-sk" "--tlsv1.2" "--tls-max" "1.2"
+                              "--ciphers" "ECDHE-RSA-AES128-GCM-SHA256"
+                              (format nil "https://127.0.0.1:~d/" *test-port-10*)))
+            (declare (ignore response))
+            (is (not (zerop exit-code)))))
+      (ignore-errors (delete-file cert))
+      (ignore-errors (delete-file key)))))
+
+(deftest tls-max-version-ceiling-rejects-newer-client ()
+  (let* ((server (hclo:make-server))
+         (host (hclo:add-host server "default" 65535))
+         (cert (format nil "/tmp/hclo-test-tls12-cert-~d.pem" (sb-unix:unix-getpid)))
+         (key (format nil "/tmp/hclo-test-tls12-key-~d.pem" (sb-unix:unix-getpid))))
+    (hclo:register-handler host "/" (echo-handler 42))
+    (uiop:run-program (list "openssl" "req" "-x509" "-newkey" "rsa:2048" "-nodes"
+                             "-keyout" key "-out" cert "-days" "1" "-subj" "/CN=localhost")
+                       :error-output nil)
+    (unwind-protect
+        (let ((tls-context (hclo:make-tls-context cert key :max-version :tls1.2)))
+          (is tls-context)
+          (is (zerop (hclo:listen-on-tls server "127.0.0.1" *test-port-12* tls-context)))
+          (sb-thread:make-thread (lambda () (hclo:run server)) :name "hclo-evloop-12")
+
+          (multiple-value-bind (response exit-code)
+              (run-curl (list "-sk" "--tlsv1.3" "--tls-max" "1.3"
+                              (format nil "https://127.0.0.1:~d/" *test-port-12*)))
+            (declare (ignore response))
+            (is (not (zerop exit-code)))))
+      (ignore-errors (delete-file cert))
+      (ignore-errors (delete-file key)))))
+
+(deftest tls-client-ca-file-requires-client-cert ()
+  (let* ((server (hclo:make-server))
+         (host (hclo:add-host server "default" 65535))
+         (pid (sb-unix:unix-getpid))
+         (cert (format nil "/tmp/hclo-test-tls11-cert-~d.pem" pid))
+         (key (format nil "/tmp/hclo-test-tls11-key-~d.pem" pid))
+         (ca-cert (format nil "/tmp/hclo-test-tls11-ca-cert-~d.pem" pid))
+         (ca-key (format nil "/tmp/hclo-test-tls11-ca-key-~d.pem" pid))
+         (client-csr (format nil "/tmp/hclo-test-tls11-client-csr-~d.pem" pid))
+         (client-cert (format nil "/tmp/hclo-test-tls11-client-cert-~d.pem" pid))
+         (client-key (format nil "/tmp/hclo-test-tls11-client-key-~d.pem" pid)))
+    (hclo:register-handler host "/" (echo-handler 42))
+    (uiop:run-program (list "openssl" "req" "-x509" "-newkey" "rsa:2048" "-nodes"
+                             "-keyout" key "-out" cert "-days" "1" "-subj" "/CN=localhost")
+                       :error-output nil)
+    (uiop:run-program (list "openssl" "req" "-x509" "-newkey" "rsa:2048" "-nodes"
+                             "-keyout" ca-key "-out" ca-cert "-days" "1" "-subj" "/CN=test-ca")
+                       :error-output nil)
+    (uiop:run-program (list "openssl" "req" "-newkey" "rsa:2048" "-nodes"
+                             "-keyout" client-key "-out" client-csr "-subj" "/CN=test-client")
+                       :error-output nil)
+    (uiop:run-program (list "openssl" "x509" "-req" "-in" client-csr
+                             "-CA" ca-cert "-CAkey" ca-key "-CAcreateserial"
+                             "-out" client-cert "-days" "1")
+                       :error-output nil)
+    (unwind-protect
+        (let ((tls-context (hclo:make-tls-context cert key :client-ca-file ca-cert)))
+          (is tls-context)
+          (is (zerop (hclo:listen-on-tls server "127.0.0.1" *test-port-11* tls-context)))
+          (sb-thread:make-thread (lambda () (hclo:run server)) :name "hclo-evloop-11")
+
+          (multiple-value-bind (response exit-code)
+              (run-curl (list "-sk" "--cert" client-cert "--key" client-key
+                              (format nil "https://127.0.0.1:~d/" *test-port-11*)))
+            (is (zerop exit-code))
+            (is (search "id=42" response)))
+
+          (multiple-value-bind (response exit-code)
+              (run-curl (list "-sk" (format nil "https://127.0.0.1:~d/" *test-port-11*)))
+            (declare (ignore response))
+            (is (not (zerop exit-code)))))
+      (dolist (f (list cert key ca-cert ca-key client-csr client-cert client-key
+                       ;; -CAcreateserial writes ca-cert's basename + .srl
+                       (format nil "/tmp/hclo-test-tls11-ca-cert-~d.srl" pid)))
+        (ignore-errors (delete-file f))))))
 
 (test-hclo)
