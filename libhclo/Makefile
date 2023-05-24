@@ -4,16 +4,18 @@ LDLIBS += $(shell pkg-config --libs libh2o-evloop) -lssl -lcrypto -lz -lpthread 
 
 BUILD := build
 
+TESTS := test_dispatch test_deferred_responses test_async_worker_pool test_tls_listener test_tls_configuration
+
 .PHONY: test lib clean
 
-test: $(BUILD)/test_hello
-	$(BUILD)/test_hello
+test: $(addprefix $(BUILD)/,$(TESTS))
+	@for t in $(TESTS); do echo "=== $$t ==="; $(BUILD)/$$t || exit 1; done
 
 lib: $(BUILD)/libhclo.so
 
-$(BUILD)/test_hello: test/test_hello.c src/hclo.c src/hclo.h
+$(BUILD)/test_%: test/test_%.c src/hclo.c src/hclo.h test/minunit.h test/test_helpers.h
 	@mkdir -p $(BUILD)
-	$(CC) $(CFLAGS) -o $@ test/test_hello.c src/hclo.c $(LDLIBS)
+	$(CC) $(CFLAGS) -o $@ test/test_$*.c src/hclo.c $(LDLIBS)
 
 $(BUILD)/libhclo.so: src/hclo.c src/hclo.h
 	@mkdir -p $(BUILD)

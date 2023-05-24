@@ -17,4 +17,10 @@
   :pathname "test"
   :serial t
   :components
-  ((:file "test-hello")))
+  ((:file "test-common")
+   (:file "test-dispatch")
+   (:file "test-deferred-responses")
+   (:file "test-async-worker-pool")
+   (:file "test-tls-listener")
+   (:file "test-tls-configuration")
+   (:file "test-run")))
