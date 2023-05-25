@@ -4,4 +4,12 @@
 
 (in-package #:hclo-test)
 
-(test-hclo)
+(let ((context (hu.dwim.stefil:without-debugging (test-hclo))))
+  (destructuring-bind (&key number-of-tests-run number-of-assertions number-of-failures
+                       &allow-other-keys)
+      (hu.dwim.stefil:extract-test-run-statistics context)
+    (format t "~&~%~d test~:p run, ~d assertion~:p, ~d failure~:p~%"
+            number-of-tests-run number-of-assertions number-of-failures)
+    (finish-output)
+    (unless (zerop number-of-failures)
+      (sb-ext:exit :code 1))))

@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 
+#define _GNU_SOURCE /* strcasestr */
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -17,23 +18,43 @@ static void echo_handler(hclo_request_t *req, int64_t handler_id)
 {
     char body[256];
     int len = snprintf(body, sizeof(body), "id=%lld\n", (long long)handler_id);
+    /* X-Custom-Foo is no token header: it shows the lowercasing of plain names */
     hclo_header_t headers[] = {
         {{"Content-Type", 12}, {"text/plain", 10}},
+        {{"X-Custom-Foo", 12}, {"bar", 3}},
     };
-    hclo_respond(req, 200, "OK", headers, 1, body, (size_t)len);
+    hclo_respond(req, 200, "OK", headers, 2, body, (size_t)len);
 }
 
 static const char *test_tls_listener_serves_https_over_http1_1(void)
 {
     char cmd[160];
     char response[4096];
-    snprintf(cmd, sizeof(cmd), "curl -sk https://127.0.0.1:%d/", TLS_TEST_PORT);
+    snprintf(cmd, sizeof(cmd), "curl -sk --http1.1 https://127.0.0.1:%d/", TLS_TEST_PORT);
     FILE *p = popen(cmd, "r");
     mu_assert("popen failed", p != NULL);
     size_t n = fread(response, 1, sizeof(response) - 1, p);
     response[n] = '\0';
     mu_assert("curl exited nonzero", pclose(p) == 0);
     mu_assert("expected id=42 over TLS", strstr(response, "id=42") != NULL);
+    return NULL;
+}
+
+static const char *test_tls_listener_negotiates_http2_with_mixed_case_headers(void)
+{
+    char cmd[192];
+    char response[4096];
+    snprintf(cmd, sizeof(cmd),
+             "curl -sk --http2 -i -w '\\n___HTTPVER:%%{http_version}___\\n' https://127.0.0.1:%d/", TLS_TEST_PORT);
+    FILE *p = popen(cmd, "r");
+    mu_assert("popen failed", p != NULL);
+    size_t n = fread(response, 1, sizeof(response) - 1, p);
+    response[n] = '\0';
+    mu_assert("curl exited nonzero", pclose(p) == 0);
+    mu_assert("expected HTTP/2 negotiated", strstr(response, "___HTTPVER:2___") != NULL);
+    mu_assert("expected id=42 body over h2", strstr(response, "id=42") != NULL);
+    mu_assert("expected mixed-case custom header lowercased and delivered",
+               strcasestr(response, "x-custom-foo: bar") != NULL);
     return NULL;
 }
 
@@ -49,6 +70,7 @@ static const char *test_plain_listener_on_the_same_server_still_works(void)
 static const char *all_tests(void)
 {
     mu_run_test(test_tls_listener_serves_https_over_http1_1);
+    mu_run_test(test_tls_listener_negotiates_http2_with_mixed_case_headers);
     mu_run_test(test_plain_listener_on_the_same_server_still_works);
     return NULL;
 }

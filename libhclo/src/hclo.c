@@ -178,8 +178,7 @@ hclo_tls_ctx_t *hclo_tls_ctx_create(const hclo_tls_config_t *config)
         X509_VERIFY_PARAM_set_flags(SSL_CTX_get0_param(ssl_ctx), X509_V_FLAG_PARTIAL_CHAIN);
     }
 
-    static const h2o_iovec_t hclo_alpn_protocols[] = {{H2O_STRLIT("http/1.1")}, {NULL, 0}};
-    h2o_ssl_register_alpn_protocols(ssl_ctx, hclo_alpn_protocols);
+    h2o_ssl_register_alpn_protocols(ssl_ctx, h2o_alpn_protocols);
 
     hclo_tls_ctx_t *tls_ctx = h2o_mem_alloc(sizeof(*tls_ctx));
     tls_ctx->ssl_ctx = ssl_ctx;
@@ -206,9 +205,12 @@ static void hclo_send(h2o_req_t *hreq, int status, const char *reason, const hcl
 
     hreq->res.status = status;
     hreq->res.reason = reason;
-    for (i = 0; i < nheaders; i++)
-        h2o_add_header_by_str(&hreq->pool, &hreq->res.headers, headers[i].name.base, headers[i].name.len, 1, NULL,
+    for (i = 0; i < nheaders; i++) {
+        h2o_iovec_t lc_name = h2o_strdup(&hreq->pool, headers[i].name.base, headers[i].name.len);
+        h2o_strtolower(lc_name.base, lc_name.len);
+        h2o_add_header_by_str(&hreq->pool, &hreq->res.headers, lc_name.base, lc_name.len, 1, headers[i].name.base,
                                headers[i].value.base, headers[i].value.len);
+    }
 
     buf = h2o_strdup(&hreq->pool, body, body_len);
     h2o_send(hreq, &buf, 1, H2O_SEND_STATE_FINAL);

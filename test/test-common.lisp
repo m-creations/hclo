@@ -19,6 +19,7 @@
 (defparameter *async-worker-pool-concurrent-port* 17895)
 (defparameter *tls-listener-plain-port* 17896)
 (defparameter *tls-listener-tls-port* 17897)
+(defparameter *tls-listener-http2-port* 17902)
 (defparameter *tls-min-version-port* 17898)
 (defparameter *tls-cipher-suite-port* 17899)
 (defparameter *tls-max-version-port* 17900)

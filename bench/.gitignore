@@ -1,2 +1,5 @@
 /raw_h2o_echo
+/raw_h2o_echo_h2
+/bench_cert.pem
+/bench_key.pem
 *.log

@@ -1,0 +1,22 @@
+;;;; SPDX-License-Identifier: AGPL-3.0-or-later
+
+(load "~/quicklisp/setup.lisp")
+(push (uiop:pathname-parent-directory-pathname
+       (uiop:pathname-directory-pathname *load-truename*))
+      asdf:*central-registry*)
+(ql:quickload :hclo)
+(in-package :hclo)
+
+;;; hclo_echo.lisp over TLS and h2; needs bench_cert.pem and bench_key.pem in the cwd.
+
+(let* ((server (make-server))
+       (host (add-host server "default" 65535))
+       (tls-context (make-tls-context "bench_cert.pem" "bench_key.pem")))
+  (assert tls-context)
+  (register-handler host "/"
+                     (lambda (req)
+                       (respond req 200 "OK"
+                                :headers '(("Content-Type" . "text/plain"))
+                                :body (format nil "Hello, World!~%"))))
+  (assert (zerop (listen-on-tls server "127.0.0.1" 8444 tls-context)))
+  (run server))

@@ -2,8 +2,31 @@ CC     ?= cc
 CFLAGS += -O2 -DH2O_USE_EPOLL=1 -I/usr/local/include
 LDLIBS += -L/usr/local/lib -lh2o-evloop -lssl -lcrypto -lz -lpthread -ldl -lm
 
+.PHONY: test perf build certs libhclo clean
+
+test: build libhclo
+	./smoke_test.sh
+
+# One server at a time under siege; CONCURRENCY and DURATION override -c and -t.
+perf: raw_h2o_echo libhclo
+	CONCURRENCY=$(CONCURRENCY) DURATION=$(DURATION) ./perf_test.sh
+
+build: raw_h2o_echo raw_h2o_echo_h2 certs
+
+libhclo:
+	$(MAKE) -C ../libhclo lib
+
 raw_h2o_echo: raw_h2o_echo.c
 	$(CC) $(CFLAGS) -o $@ raw_h2o_echo.c $(LDLIBS)
 
+raw_h2o_echo_h2: raw_h2o_echo_h2.c
+	$(CC) $(CFLAGS) -o $@ raw_h2o_echo_h2.c $(LDLIBS)
+
+# Self-signed certificate of the h2 and h3 servers, read from the cwd.
+certs: bench_cert.pem
+
+bench_cert.pem:
+	openssl req -x509 -newkey rsa:2048 -nodes -keyout bench_key.pem -out bench_cert.pem -days 1 -subj /CN=localhost
+
 clean:
-	rm -f raw_h2o_echo
+	rm -f raw_h2o_echo raw_h2o_echo_h2 bench_cert.pem bench_key.pem
