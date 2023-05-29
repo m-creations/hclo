@@ -20,10 +20,14 @@ check() {
     case "$proto" in
     h2) out=$(curl -sk --http2 -w '|||HTTPVER:%{http_version}|||' "$url") ;;
     h3)
-        # -3 100 is h3-only; retry the request itself
+        # the static h3 curl; --http3-only, so success proves h3
+        if [ ! -x ./curl ]; then
+            echo "FAIL: $name: bench/curl missing; run 'make curl'"
+            return 1
+        fi
         out=""
         for _ in $(seq 1 50); do
-            out=$(/usr/local/bin/h2o-httpclient -3 100 -k "$url" 2>/dev/null) && break
+            out=$(./curl --http3-only -sk "$url" 2>/dev/null) && break
             sleep 0.2
         done
         if [ -z "$out" ]; then

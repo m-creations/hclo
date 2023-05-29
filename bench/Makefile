@@ -2,10 +2,14 @@ CC     ?= cc
 CFLAGS += -O2 -DH2O_USE_EPOLL=1 -I/usr/local/include
 LDLIBS += -L/usr/local/lib -lh2o-evloop -lssl -lcrypto -lz -lpthread -ldl -lm
 
-.PHONY: test perf build certs libhclo clean
+.PHONY: test perf build certs libhclo curl clean
 
-test: build libhclo
+test: build libhclo curl
 	./smoke_test.sh
+
+# Static curl with HTTP/3, used by the h3 smoke check.
+curl:
+	../script/download-static-curl.sh
 
 # One server at a time under siege; CONCURRENCY and DURATION override -c and -t.
 perf: raw_h2o_echo libhclo

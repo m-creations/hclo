@@ -3,3 +3,4 @@
 /bench_cert.pem
 /bench_key.pem
 *.log
+/curl
