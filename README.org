@@ -6,6 +6,16 @@ HTTP part is handled by H2O and the reponse generation by your CL code.
 
 A small C library (libhclo) acts as a shim between both worlds.
 
+** Protocol support
+
+- HTTP/1.1 (~listen-on~, plain TCP) and HTTPS with ALPN-negotiated
+  HTTP/2 (~make-tls-context~ + ~listen-on-tls~).
+- HTTP/3 over QUIC (~listen-on-quic~, UDP), reusing the same TLS
+  context's cert/key. Two caveats: mTLS over QUIC is not supported
+  (~listen-on-quic~ fails for a context created with a client CA), and
+  no Alt-Svc advertisement is set up --- clients must dial h3 directly,
+  or a handler can send ~alt-svc: h3=":PORT"~ from a TCP listener.
+
 ** Project structure
 
 The project contains some heterogenous parts:

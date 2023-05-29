@@ -24,6 +24,8 @@
 (defparameter *tls-cipher-suite-port* 17899)
 (defparameter *tls-max-version-port* 17900)
 (defparameter *tls-client-ca-file-port* 17901)
+(defparameter *quic-listener-plain-port* 17903)
+(defparameter *quic-listener-quic-port* 17904)
 
 (defun run-curl (args)
   (multiple-value-bind (output error-output exit-code)

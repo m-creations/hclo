@@ -23,4 +23,5 @@
    (:file "test-async-worker-pool")
    (:file "test-tls-listener")
    (:file "test-tls-configuration")
+   (:file "test-quic-listener")
    (:file "test-run")))

@@ -131,6 +131,9 @@
 (defun listen-on-tls (server address port tls-context)
   (hclo-ffi.functions:hclo-listen-tls server address port tls-context))
 
+(defun listen-on-quic (server address port tls-context)
+  (hclo-ffi.functions:hclo-listen-quic server address port tls-context))
+
 (defun run (server)
   (hclo-ffi.functions:hclo-run server))
 

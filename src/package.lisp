@@ -17,6 +17,7 @@
            #:listen-on
            #:make-tls-context
            #:listen-on-tls
+           #:listen-on-quic
            #:run
            #:respond
            #:defer-response

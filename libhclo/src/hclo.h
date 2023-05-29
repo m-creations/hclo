@@ -67,12 +67,19 @@ typedef struct {
     const char *client_ca_file;
 } hclo_tls_config_t;
 
-/* Registers ALPN (http/1.1 only). Returns NULL on failure. */
+/* Registers h2o's ALPN list (h2, then http/1.1). Returns NULL on failure. */
 hclo_tls_ctx_t *hclo_tls_ctx_create(const hclo_tls_config_t *config);
 
 /* Same as hclo_listen, but the listener terminates TLS using TLS_CTX before
  * handing requests to h2o. TLS_CTX must outlive SERVER. */
 int hclo_listen_tls(hclo_server_t *server, const char *address, uint16_t port, hclo_tls_ctx_t *tls_ctx);
+
+/* HTTP/3 (QUIC) listener on a UDP port, with the certificate and key of
+ * TLS_CTX; its version and cipher fields do not apply (TLS 1.3 only).
+ * TLS_CTX must outlive SERVER. Fails with ENOTSUP if TLS_CTX has a
+ * client_ca_file. Sends no Alt-Svc advertisement.
+ * Returns 0 on success, -1 on failure (errno set). */
+int hclo_listen_quic(hclo_server_t *server, const char *address, uint16_t port, hclo_tls_ctx_t *tls_ctx);
 
 /* Runs the event loop. Never returns. */
 void hclo_run(hclo_server_t *server);

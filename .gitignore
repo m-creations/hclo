@@ -4,3 +4,4 @@
 *.bck
 
 /libhclo/build/
+/vendor/build*

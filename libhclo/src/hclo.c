@@ -11,11 +11,17 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
+#include <openssl/pem.h>
 #include <openssl/ssl.h>
 #include <openssl/x509_vfy.h>
 
 #include <h2o.h>
 #include <h2o/socket/evloop.h>
+#include <h2o/http3_server.h>
+#include <picotls.h>
+#include <picotls/openssl.h>
+#include <quicly.h>
+#include <quicly/defaults.h>
 
 struct hclo_server {
     h2o_globalconf_t config;
@@ -25,6 +31,11 @@ struct hclo_server {
 
 struct hclo_tls_ctx {
     SSL_CTX *ssl_ctx;
+    /* certificate and key paths, kept for the picotls context of QUIC */
+    char *cert_chain_file;
+    char *private_key_file;
+    int has_client_ca;
+    ptls_context_t *ptls;
 };
 
 typedef struct {
@@ -182,12 +193,173 @@ hclo_tls_ctx_t *hclo_tls_ctx_create(const hclo_tls_config_t *config)
 
     hclo_tls_ctx_t *tls_ctx = h2o_mem_alloc(sizeof(*tls_ctx));
     tls_ctx->ssl_ctx = ssl_ctx;
+    tls_ctx->cert_chain_file = h2o_strdup(NULL, config->cert_chain_file, SIZE_MAX).base;
+    tls_ctx->private_key_file = h2o_strdup(NULL, config->private_key_file, SIZE_MAX).base;
+    tls_ctx->has_client_ca = config->client_ca_file != NULL;
+    tls_ctx->ptls = NULL;
     return tls_ctx;
 }
 
 int hclo_listen_tls(hclo_server_t *server, const char *address, uint16_t port, hclo_tls_ctx_t *tls_ctx)
 {
     return hclo_listen_common(server, address, port, tls_ctx->ssl_ctx);
+}
+
+static int hclo_h3_on_client_hello_cb(ptls_on_client_hello_t *self, ptls_t *tls, ptls_on_client_hello_parameters_t *params)
+{
+    size_t i, j;
+    (void)self;
+
+    if (params->negotiated_protocols.count == 0)
+        return 0;
+    for (i = 0; i != sizeof(h2o_http3_alpn) / sizeof(h2o_http3_alpn[0]); ++i)
+        for (j = 0; j != params->negotiated_protocols.count; ++j)
+            if (h2o_memis(h2o_http3_alpn[i].base, h2o_http3_alpn[i].len, params->negotiated_protocols.list[j].base,
+                          params->negotiated_protocols.list[j].len))
+                return ptls_set_negotiated_protocol(tls, (const char *)h2o_http3_alpn[i].base, h2o_http3_alpn[i].len);
+    return PTLS_ALERT_NO_APPLICATION_PROTOCOL;
+}
+
+static ptls_on_client_hello_t hclo_h3_on_client_hello = {hclo_h3_on_client_hello_cb};
+
+static ptls_context_t *hclo_build_ptls_ctx(hclo_tls_ctx_t *tls_ctx)
+{
+    ptls_context_t *ptls = h2o_mem_alloc(sizeof(*ptls));
+    memset(ptls, 0, sizeof(*ptls));
+    ptls->random_bytes = ptls_openssl_random_bytes;
+    ptls->get_time = &ptls_get_time;
+    ptls->key_exchanges = ptls_openssl_key_exchanges;
+    ptls->cipher_suites = ptls_openssl_cipher_suites;
+    ptls->require_dhe_on_psk = 1;
+    ptls->on_client_hello = &hclo_h3_on_client_hello;
+    quicly_amend_ptls_context(ptls);
+
+    if (ptls_load_certificates(ptls, tls_ctx->cert_chain_file) != 0)
+        goto Fail;
+
+    FILE *fp = fopen(tls_ctx->private_key_file, "r");
+    if (fp == NULL)
+        goto Fail;
+    EVP_PKEY *pkey = PEM_read_PrivateKey(fp, NULL, NULL, NULL);
+    fclose(fp);
+    if (pkey == NULL)
+        goto Fail;
+
+    ptls_openssl_sign_certificate_t *signer = h2o_mem_alloc(sizeof(*signer));
+    int ret = ptls_openssl_init_sign_certificate(signer, pkey);
+    EVP_PKEY_free(pkey);
+    if (ret != 0) {
+        free(signer);
+        goto Fail;
+    }
+    ptls->sign_certificate = &signer->super;
+    return ptls;
+
+Fail:
+    /* keep the errno of the first failure across the cleanup */
+    {
+        int saved_errno = errno;
+        size_t i;
+        for (i = 0; i < ptls->certificates.count; ++i)
+            free(ptls->certificates.list[i].base);
+        free(ptls->certificates.list);
+        free(ptls);
+        errno = saved_errno;
+    }
+    return NULL;
+}
+
+/* accepts a QUIC connection as an HTTP/3 connection */
+static h2o_quic_conn_t *hclo_on_http3_accept(h2o_quic_ctx_t *ctx, quicly_address_t *destaddr, quicly_address_t *srcaddr,
+                                             quicly_decoded_packet_t *packet)
+{
+    return (h2o_quic_conn_t *)h2o_http3_server_accept((h2o_http3_server_ctx_t *)ctx, destaddr, srcaddr, packet, NULL,
+                                                      &H2O_HTTP3_CONN_CALLBACKS);
+}
+
+int hclo_listen_quic(hclo_server_t *server, const char *address, uint16_t port, hclo_tls_ctx_t *tls_ctx)
+{
+    struct sockaddr_in addr;
+    int fd, sockopt_flag = 1;
+
+    if (tls_ctx->has_client_ca) {
+        /* no mTLS over QUIC */
+        errno = ENOTSUP;
+        return -1;
+    }
+
+    hclo_ensure_ctx(server);
+
+    if (tls_ctx->ptls == NULL) {
+        errno = 0;
+        if ((tls_ctx->ptls = hclo_build_ptls_ctx(tls_ctx)) == NULL) {
+            /* EINVAL only where no errno was set */
+            if (errno == 0)
+                errno = EINVAL;
+            return -1;
+        }
+    }
+
+    memset(&addr, 0, sizeof(addr));
+    addr.sin_family = AF_INET;
+    addr.sin_port = htons(port);
+    if (inet_pton(AF_INET, address, &addr.sin_addr) != 1) {
+        errno = EINVAL;
+        return -1;
+    }
+
+    if ((fd = socket(AF_INET, SOCK_DGRAM, 0)) == -1)
+        return -1;
+
+    /* h2o needs the destination address of each packet */
+    if (setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &sockopt_flag, sizeof(sockopt_flag)) != 0 ||
+        setsockopt(fd, IPPROTO_IP, IP_PKTINFO, &sockopt_flag, sizeof(sockopt_flag)) != 0 ||
+        bind(fd, (struct sockaddr *)&addr, sizeof(addr)) != 0) {
+        int saved_errno = errno;
+        close(fd);
+        errno = saved_errno;
+        return -1;
+    }
+
+    quicly_context_t *quic = h2o_mem_alloc(sizeof(*quic));
+    *quic = quicly_spec_context;
+    quic->tls = tls_ctx->ptls;
+    /* CIDs are encrypted with a random key per listener */
+    uint8_t cid_key[16];
+    ptls_openssl_random_bytes(cid_key, sizeof(cid_key));
+    quic->cid_encryptor = quicly_new_default_cid_encryptor(&ptls_openssl_aes128ecb, &ptls_openssl_aes128ecb,
+                                                           &ptls_openssl_sha256, ptls_iovec_init(cid_key, sizeof(cid_key)));
+    ptls_clear_memory(cid_key, sizeof(cid_key)); /* the encryptor derives and keeps its own keys */
+    if (quic->cid_encryptor == NULL) {
+        int saved_errno = errno;
+        close(fd);
+        free(quic);
+        errno = saved_errno != 0 ? saved_errno : ENOMEM;
+        return -1;
+    }
+    /* must run before h2o_http3_server_init_context */
+    h2o_http3_server_amend_quicly_context(&server->config, quic);
+
+    /* per-listener accept context, as in hclo_listen_common; no SSL_CTX */
+    h2o_accept_ctx_t *accept_ctx = h2o_mem_alloc(sizeof(*accept_ctx));
+    memset(accept_ctx, 0, sizeof(*accept_ctx));
+    accept_ctx->ctx = &server->ctx;
+    accept_ctx->hosts = server->config.hosts;
+
+    h2o_http3_server_ctx_t *h3 = h2o_mem_alloc(sizeof(*h3));
+    memset(h3, 0, sizeof(*h3));
+    h3->accept_ctx = accept_ctx;
+    h3->send_retry = 0;
+    h3->qpack = (h2o_http3_qpack_context_t){16384, 16384}; /* h2o's own default (src/main.c) */
+
+    quicly_cid_plaintext_t *next_cid = h2o_mem_alloc(sizeof(*next_cid));
+    memset(next_cid, 0, sizeof(*next_cid)); /* single loop: node_id/thread_id 0 */
+
+    h2o_socket_t *sock = h2o_evloop_socket_create(server->ctx.loop, fd, H2O_SOCKET_FLAG_DONT_READ);
+    /* init_context starts reading by itself */
+    h2o_http3_server_init_context(&server->ctx, &h3->super, server->ctx.loop, sock, NULL, quic, next_cid, hclo_on_http3_accept,
+                                  NULL, server->config.http3.use_gso);
+    return 0;
 }
 
 void hclo_run(hclo_server_t *server)
