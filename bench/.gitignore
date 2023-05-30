@@ -4,3 +4,4 @@
 /bench_key.pem
 *.log
 /curl
+/h2load

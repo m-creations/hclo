@@ -1,11 +1,11 @@
 #!/bin/sh
-# Sequential siege benchmark of the echo servers, one at a time.
-# CONCURRENCY and DURATION override siege's -c and -t.
+# Sequential h2load benchmark of the echo servers, one at a time.
+# CONCURRENCY and DURATION override h2load's -c and -D.
 set -u
 cd "$(dirname "$0")"
 
 CONCURRENCY=${CONCURRENCY:-25}
-DURATION=${DURATION:-10S}
+DURATION=${DURATION:-10s}
 
 PATTERNS="raw_h2o_echo$ hclo_echo\.lisp$ hunchentoot_echo\.lisp$ clack_echo\.lisp$ woo_echo\.lisp$"
 
@@ -34,7 +34,8 @@ run() {
         rm -f "$log"
         return
     fi
-    siege -c "$CONCURRENCY" -t "$DURATION" -b "$url"
+    # --h1: plain HTTP/1.1, no h2c upgrade
+    ./h2load --h1 -c "$CONCURRENCY" -D "$DURATION" "$url"
     pkill -f "$pattern" 2>/dev/null
     rm -f "$log"
     echo
