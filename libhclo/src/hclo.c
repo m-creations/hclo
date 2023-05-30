@@ -365,8 +365,14 @@ int hclo_listen_quic(hclo_server_t *server, const char *address, uint16_t port, 
 void hclo_run(hclo_server_t *server)
 {
     signal(SIGPIPE, SIG_IGN);
-    while (h2o_evloop_run(server->ctx.loop, INT32_MAX) == 0)
-        ;
+    /* a signal ends epoll_wait with EINTR: run the loop again */
+    while (1) {
+        if (h2o_evloop_run(server->ctx.loop, INT32_MAX) != 0) {
+            if (errno == EINTR)
+                continue;
+            break;
+        }
+    }
 }
 
 static void hclo_send(h2o_req_t *hreq, int status, const char *reason, const hclo_header_t *headers, size_t nheaders,
