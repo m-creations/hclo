@@ -36,6 +36,17 @@
   (%hclo-str (hclo-ffi.accessors:hclo-request-t.query.base req)
              (hclo-ffi.accessors:hclo-request-t.query.len req)))
 
+(cffi:defcfun ("hclo_request_find_header" %request-find-header) :pointer
+  (req :pointer) (name :string) (len :pointer))
+
+(defun request-header (req name)
+  (cffi:with-foreign-object (len :size)
+    (let ((p (%request-find-header (autowrap:ptr req)
+                                   (string-downcase name) len)))
+      (unless (cffi:null-pointer-p p)
+        (cffi:foreign-string-to-lisp
+         p :count (cffi:mem-ref len :size))))))
+
 (defun request-body (req)
   (%hclo-str (hclo-ffi.accessors:hclo-request-t.body.base req)
              (hclo-ffi.accessors:hclo-request-t.body.len req)))

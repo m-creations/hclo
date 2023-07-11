@@ -26,3 +26,30 @@
       (is (search "200" response))
       (is (search "id=42" response))
       (is (search "query=a=1&b=2" response)))))
+
+(deftest request-header-access ()
+  (let* ((server (hclo:make-server))
+         (port 17905)
+         (host (hclo:add-host server "default" port)))
+    (hclo:register-handler
+     host "/hdr"
+     (lambda (req)
+       (hclo:respond req 200 "OK"
+                     :body (format nil "im=~a|pf=~a|absent=~a"
+                                   (hclo:request-header req "If-Match")
+                                   (hclo:request-header req "PREFER")
+                                   (hclo:request-header req "X-Nope")))))
+    (is (zerop (hclo:listen-on server "127.0.0.1" port)))
+    (sb-thread:make-thread (lambda () (hclo:run server))
+                           :name "hclo-evloop-headers")
+    (let ((response
+            (with-output-to-string (s)
+              (uiop:run-program
+               (list "curl" "-s" "-m" "5"
+                     "-H" "If-Match: W/\"3\""
+                     "-H" "Prefer: handling=lenient"
+                     (format nil "http://127.0.0.1:~d/hdr" port))
+               :output s))))
+      (is (search "im=W/\"3\"" response))
+      (is (search "pf=handling=lenient" response))
+      (is (search "absent=NIL" response)))))

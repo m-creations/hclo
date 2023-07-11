@@ -28,6 +28,11 @@ typedef struct {
     void *req_handle;
 } hclo_request_t;
 
+/* Value of request header NAME, which must be lowercase. Returns a pointer
+ * into the request's memory and stores the length in *len, or NULL when
+ * the header is absent. Valid during the handler callback only. */
+const char *hclo_request_find_header(hclo_request_t *req, const char *name, size_t *len);
+
 typedef struct {
     hclo_str_t name;
     hclo_str_t value;

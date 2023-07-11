@@ -432,6 +432,16 @@ void hclo_pending_on_cancel(hclo_pending_t *pending, hclo_cancel_fn cb, int64_t 
     pending->cancel_handler_id = handler_id;
 }
 
+const char *hclo_request_find_header(hclo_request_t *req, const char *name, size_t *len)
+{
+    h2o_req_t *hreq = (h2o_req_t *)req->req_handle;
+    ssize_t idx = h2o_find_header_by_str(&hreq->headers, name, strlen(name), -1);
+    if (idx == -1)
+        return NULL;
+    *len = hreq->headers.entries[idx].value.len;
+    return hreq->headers.entries[idx].value.base;
+}
+
 hclo_pending_t *hclo_defer_response(hclo_request_t *req)
 {
     h2o_req_t *hreq = (h2o_req_t *)req->req_handle;

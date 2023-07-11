@@ -26,6 +26,7 @@
            #:request-path
            #:request-query
            #:request-body
+           #:request-header
            #:create-wakeup
            #:make-worker-pool
            #:start-async-worker-pool
