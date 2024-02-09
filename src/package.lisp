@@ -26,6 +26,7 @@
            #:request-path
            #:request-query
            #:request-body
+           #:request-body-octets
            #:request-header
            #:create-wakeup
            #:make-worker-pool

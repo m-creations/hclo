@@ -51,6 +51,15 @@
   (%hclo-str (hclo-ffi.accessors:hclo-request-t.body.base req)
              (hclo-ffi.accessors:hclo-request-t.body.len req)))
 
+(defun request-body-octets (req)
+  (let ((base (hclo-ffi.accessors:hclo-request-t.body.base req))
+        (len (hclo-ffi.accessors:hclo-request-t.body.len req)))
+    (unless (or (cffi:null-pointer-p base) (zerop len))
+      (let ((octets (make-array len :element-type '(unsigned-byte 8))))
+        (dotimes (i len octets)
+          (setf (aref octets i)
+                (cffi:mem-aref base :unsigned-char i)))))))
+
 (defun %octets (string-or-octets)
   (etypecase string-or-octets
     (null #())
