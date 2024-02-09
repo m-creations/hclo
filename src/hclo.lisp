@@ -56,9 +56,12 @@
         (len (hclo-ffi.accessors:hclo-request-t.body.len req)))
     (unless (or (cffi:null-pointer-p base) (zerop len))
       (let ((octets (make-array len :element-type '(unsigned-byte 8))))
-        (dotimes (i len octets)
-          (setf (aref octets i)
-                (cffi:mem-aref base :unsigned-char i)))))))
+        ;; block copy
+        (sb-sys:with-pinned-objects (octets)
+          (sb-kernel:system-area-ub8-copy
+           (sb-sys:int-sap (cffi:pointer-address base)) 0
+           (sb-sys:vector-sap octets) 0 len))
+        octets))))
 
 (defun %octets (string-or-octets)
   (etypecase string-or-octets
@@ -69,7 +72,15 @@
 (defun %alloc-octets (octets)
   (if (zerop (length octets))
       (cffi:foreign-alloc :uint8 :count 1)
-      (cffi:foreign-alloc :uint8 :count (length octets) :initial-contents octets)))
+      (let* ((n (length octets))
+             (simple (coerce octets '(simple-array (unsigned-byte 8) (*))))
+             (ptr (cffi:foreign-alloc :uint8 :count n)))
+        ;; block copy
+        (sb-sys:with-pinned-objects (simple)
+          (sb-kernel:system-area-ub8-copy
+           (sb-sys:vector-sap simple) 0
+           (sb-sys:int-sap (cffi:pointer-address ptr)) 0 n))
+        ptr)))
 
 (defun %call-with-response-args (headers body thunk)
   (let* ((body-octets (%octets body))
