@@ -1,0 +1,30 @@
+Source: libhclo
+Section: libs
+Priority: optional
+Maintainer: m-creations GmbH <info@m-creations.net>
+Build-Depends: debhelper-compat (= 13),
+               cmake,
+               pkg-config,
+               perl,
+               libssl-dev,
+               zlib1g-dev,
+               libzstd-dev,
+               libbrotli-dev
+Standards-Version: 4.6.2
+
+Package: libhclo
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}
+Description: h2o-based HTTP server shim for Common Lisp (hclo)
+ Single shared library embedding the h2o event-loop HTTP server
+ (statically linked, vendored sources), exposed through a flat,
+ CFFI-friendly C API. Driven from Common Lisp via the hclo system's
+ cl-autowrap bindings.
+
+Package: libhclo-dev
+Architecture: any
+Depends: libhclo (= ${binary:Version}), ${misc:Depends}
+Description: development header for libhclo
+ The hclo.h header matching libhclo. Only needed to regenerate the
+ cl-autowrap spec files or to compile C callers; the Common Lisp
+ bindings ship pregenerated specs and need only the library package.

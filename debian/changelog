@@ -1,0 +1,12 @@
+libhclo (0.5.9-1~resolute1) resolute; urgency=medium
+
+  * release 0.5.9 for resolute
+
+ -- m-creations GmbH <info@m-creations.net>  Sat, 08 Aug 2026 18:00:23 +0200
+
+libhclo (0.0.0-1) unstable; urgency=medium
+
+  * Placeholder — CI rewrites this entry with the tag version and
+    distro suffix before dpkg-buildpackage (see .gitlab-ci.yml).
+
+ -- m-creations GmbH <info@m-creations.net>  Fri, 08 Aug 2026 12:00:00 +0000

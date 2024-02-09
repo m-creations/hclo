@@ -1,0 +1,58 @@
+# libhclo Debian package pipeline: on an annotated tag, builds the .deb
+# for each target distro and uploads it to an apt repository.
+#
+# Required CI/CD variables:
+#   NEXUS_URL           base address of the repository server
+#   NEXUS_APT_USER      deploy account for the apt repositories
+#   NEXUS_APT_PASSWORD  its password/token (masked)
+#
+# One hosted apt repository per distro is assumed, named
+# apt-<codename> (adjust APT_REPO below if the convention differs).
+
+workflow:
+  rules:
+    - if: $CI_COMMIT_TAG
+
+stages: [package]
+
+.deb:
+  stage: package
+  before_script:
+    - echo $NET_RC | base64 -d > $HOME/.netrc
+    - chmod 0600 $HOME/.netrc
+  script:
+    - apt-get update
+    - apt-get install -y --no-install-recommends build-essential
+        debhelper devscripts cmake pkg-config perl
+        libssl-dev zlib1g-dev libzstd-dev libbrotli-dev
+        curl ca-certificates
+    - codename=$(. /etc/os-release && echo "$VERSION_CODENAME")
+    # tag vX.Y.Z -> deb version X.Y.Z-1~<codename>1
+    - version="${CI_COMMIT_TAG#v}-1~${codename}1"
+    - dch --newversion "$version" --distribution "$codename"
+        --force-distribution "release $CI_COMMIT_TAG for $codename"
+    - dpkg-buildpackage -us -uc -b
+    - deb=$(ls ../libhclo_*.deb)
+    - dev=$(ls ../libhclo-dev_*.deb)
+    - 'curl --netrc --fail -H "Content-Type: multipart/form-data"
+        --data-binary "@$deb"
+        "$NEXUS_URL/repository/apt-$codename/"'
+    - 'curl --netrc --fail -H "Content-Type: multipart/form-data"
+        --data-binary "@$dev"
+        "$NEXUS_URL/repository/apt-$codename/"'
+
+libhclo-bookworm:
+  extends: .deb
+  image: debian:bookworm
+
+libhclo-trixie:
+  extends: .deb
+  image: debian:trixie
+
+libhclo-noble:
+  extends: .deb
+  image: ubuntu:noble
+
+libhclo-resolute:
+  extends: .deb
+  image: ubuntu:resolute

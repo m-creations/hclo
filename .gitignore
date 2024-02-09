@@ -5,3 +5,11 @@
 
 /libhclo/build/
 /vendor/build*
+/debian/.debhelper/
+/debian/debhelper-build-stamp
+/debian/files
+/debian/*.substvars
+/debian/libhclo/
+/debian/libhclo-dev/
+/debian/libhclo-dbgsym/
+/.tmp.dprobes.h

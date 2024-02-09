@@ -1,0 +1,32 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: hclo
+Upstream-Contact: m-creations GmbH <info@m-creations.net>
+Comment:
+ The binary package libhclo links the static library of h2o
+ (libh2o-evloop) and with it the third-party software named in the
+ file NOTICE, under the MIT, BSD-2-Clause, BSD-3-Clause and CC0-1.0
+ licences. The licence texts are in the directory LICENCES of the
+ source and are installed with the package.
+
+Files: *
+Copyright: 2026 m-creations GmbH
+License: AGPL-3.0-or-later
+
+Files: libhclo/test/minunit.h
+Copyright: none
+License: public-domain
+ Classic MinUnit, http://www.jera.com/techinfo/jtns/jtn002.html,
+ placed in the public domain by its author.
+
+License: AGPL-3.0-or-later
+ This program is free software: you can redistribute it and/or modify
+ it under the terms of the GNU Affero General Public License as
+ published by the Free Software Foundation, either version 3 of the
+ License, or (at your option) any later version.
+ .
+ This program is distributed in the hope that it will be useful, but
+ WITHOUT ANY WARRANTY; without even the implied warranty of
+ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU
+ Affero General Public License for more details.
+ .
+ The full text of the licence is in the file LICENCE of the source.
