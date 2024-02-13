@@ -4,14 +4,16 @@
 
 (in-package #:hclo-test)
 
-(defparameter *h3-client* "/usr/local/bin/h2o-httpclient")
+(defparameter *h3-client* "h2o-httpclient") ; from the h2o package, on PATH
 
 (deftest quic-listener-serves-http3 ()
   (let* ((server (hclo:make-server))
          (host (hclo:add-host server "default" 65535))
          (cert (format nil "/tmp/hclo-test-quic-cert-~d.pem" (sb-unix:unix-getpid)))
          (key (format nil "/tmp/hclo-test-quic-key-~d.pem" (sb-unix:unix-getpid))))
-    (is (probe-file *h3-client*))
+    (is (zerop (nth-value 2 (uiop:run-program
+                             (list "sh" "-c" (format nil "command -v ~a" *h3-client*))
+                             :ignore-error-status t))))
     (hclo:register-handler
      host "/"
      (lambda (req)

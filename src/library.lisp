@@ -5,7 +5,8 @@
 (pushnew (asdf:system-relative-pathname :hclo "libhclo/build/") cffi:*foreign-library-directories* :test #'equal)
 
 (cffi:define-foreign-library libhclo
-  (:unix (:default "libhclo"))
+  (:unix (:or #.(namestring (asdf:system-relative-pathname :hclo "libhclo/build/libhclo.so"))
+              (:default "libhclo")))
   (t (:default "libhclo")))
 
 (cffi:use-foreign-library libhclo)

@@ -23,9 +23,12 @@ stages: [package]
   script:
     - apt-get update
     - apt-get install -y --no-install-recommends build-essential
-        debhelper devscripts cmake pkg-config perl
+        debhelper devscripts pkg-config
         libssl-dev zlib1g-dev libzstd-dev libbrotli-dev
         curl ca-certificates
+    # libh2o-evloop-dev comes from the same apt repositories
+    - bash script/enable-apt-repository.sh
+    - apt-get install -y --no-install-recommends libh2o-evloop-dev
     - codename=$(. /etc/os-release && echo "$VERSION_CODENAME")
     # tag vX.Y.Z -> deb version X.Y.Z-1~<codename>1
     - version="${CI_COMMIT_TAG#v}-1~${codename}1"

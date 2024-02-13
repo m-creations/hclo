@@ -277,6 +277,21 @@ static h2o_quic_conn_t *hclo_on_http3_accept(h2o_quic_ctx_t *ctx, quicly_address
                                                       &H2O_HTTP3_CONN_CALLBACKS);
 }
 
+/* resumption tokens, sealed with a random key per listener; quicly
+ * calls the generator without a NULL check */
+struct hclo_token_generator {
+    quicly_generate_resumption_token_t super;
+    ptls_aead_context_t *aead;
+};
+
+static quicly_error_t hclo_generate_resumption_token(quicly_generate_resumption_token_t *self, quicly_conn_t *conn,
+                                                     ptls_buffer_t *buf, quicly_address_token_plaintext_t *token)
+{
+    struct hclo_token_generator *gen = (struct hclo_token_generator *)self;
+    (void)conn;
+    return quicly_encrypt_address_token(ptls_openssl_random_bytes, gen->aead, buf, buf->off, token);
+}
+
 int hclo_listen_quic(hclo_server_t *server, const char *address, uint16_t port, hclo_tls_ctx_t *tls_ctx)
 {
     struct sockaddr_in addr;
@@ -337,6 +352,22 @@ int hclo_listen_quic(hclo_server_t *server, const char *address, uint16_t port, 
         errno = saved_errno != 0 ? saved_errno : ENOMEM;
         return -1;
     }
+    struct hclo_token_generator *tokgen = h2o_mem_alloc(sizeof(*tokgen));
+    uint8_t token_key[PTLS_AES128_KEY_SIZE];
+    ptls_openssl_random_bytes(token_key, sizeof(token_key));
+    tokgen->super.cb = hclo_generate_resumption_token;
+    tokgen->aead = ptls_aead_new(&ptls_openssl_aes128gcm, &ptls_openssl_sha256, 1, token_key, "");
+    ptls_clear_memory(token_key, sizeof(token_key)); /* the AEAD keeps its own key schedule */
+    if (tokgen->aead == NULL) {
+        int saved_errno = errno;
+        close(fd);
+        free(tokgen);
+        free(quic);
+        errno = saved_errno != 0 ? saved_errno : ENOMEM;
+        return -1;
+    }
+    quic->generate_resumption_token = &tokgen->super;
+
     /* must run before h2o_http3_server_init_context */
     h2o_http3_server_amend_quicly_context(&server->config, quic);
 

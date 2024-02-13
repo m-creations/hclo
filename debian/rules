@@ -1,27 +1,16 @@
 #!/usr/bin/make -f
-# h2o is built as a static PIC archive and linked into libhclo.so.
+# libhclo links libh2o-evloop.a statically: no runtime dependency on h2o.
 
-H2O_BUILD := vendor/build-h2o
-H2O_INCLUDES := -I$(CURDIR)/vendor/h2o/include \
-                -I$(CURDIR)/vendor/h2o/deps/picotls/include \
-                -I$(CURDIR)/vendor/h2o/deps/quicly/include
+include /usr/share/dpkg/buildflags.mk
+export CFLAGS CPPFLAGS LDFLAGS
+
 DEB_HOST_MULTIARCH ?= $(shell dpkg-architecture -qDEB_HOST_MULTIARCH)
 
 %:
 	dh $@
 
-override_dh_auto_configure:
-	cmake -S vendor/h2o -B $(H2O_BUILD) \
-	  -DCMAKE_BUILD_TYPE=Release \
-	  -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
-	  -DWITH_MRUBY=OFF -DWITH_DTRACE=OFF -DWITH_IO_URING=OFF
-
 override_dh_auto_build:
-	cmake --build $(H2O_BUILD) --target libh2o-evloop -j$$(nproc)
-	# CFLAGS and LDLIBS replace the Makefile's pkg-config lookup
-	$(MAKE) -C libhclo lib \
-	  CFLAGS="-Wall -Wextra -O2 -DH2O_USE_EPOLL=1 -Isrc $(H2O_INCLUDES)" \
-	  LDLIBS="$(CURDIR)/$(H2O_BUILD)/libh2o-evloop.a -lssl -lcrypto -lz -lzstd -lpthread -ldl -lm"
+	$(MAKE) -C libhclo lib
 
 override_dh_auto_install:
 	install -D -m 0644 libhclo/build/libhclo.so \
@@ -33,4 +22,4 @@ override_dh_auto_test:
 	# the C unit tests are not run here
 
 override_dh_auto_clean:
-	rm -rf $(H2O_BUILD) libhclo/build
+	rm -rf libhclo/build

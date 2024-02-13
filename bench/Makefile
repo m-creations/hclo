@@ -1,6 +1,6 @@
 CC     ?= cc
-CFLAGS += -O2 -DH2O_USE_EPOLL=1 -I/usr/local/include
-LDLIBS += -L/usr/local/lib -lh2o-evloop -lssl -lcrypto -lz -lpthread -ldl -lm
+CFLAGS += -O2 -DH2O_USE_EPOLL=1 $(shell pkg-config --cflags libh2o-evloop)
+LDLIBS += $(shell pkg-config --libs libh2o-evloop) -lssl -lcrypto -lz -lzstd -lbrotlienc -lbrotlidec -lpthread -ldl -lm
 
 .PHONY: test perf build certs libhclo curl h2load clean
 
@@ -11,9 +11,10 @@ test: build libhclo curl
 curl:
 	../script/download-static-curl.sh
 
-# h2load with HTTP/3, used by `make perf` for h1, h2 and h3.
+# h2load with HTTP/3, installed as h2load-h3; `make perf` uses it for h1, h2 and h3.
 h2load:
-	../script/build-h2load.sh
+	@command -v h2load-h3 >/dev/null || { echo "h2load-h3 not found on PATH"; exit 1; }
+	ln -sf $$(command -v h2load-h3) h2load
 
 # One server at a time under h2load; CONCURRENCY and DURATION override -c and -D.
 perf: raw_h2o_echo libhclo h2load

@@ -12,4 +12,8 @@
             number-of-tests-run number-of-assertions number-of-failures)
     (finish-output)
     (unless (zerop number-of-failures)
+      ;; name the failed tests
+      (loop for d across (hu.dwim.stefil::failure-descriptions-of context)
+            do (format t "~&FAILED: ~a~%" d))
+      (finish-output)
       (sb-ext:exit :code 1))))

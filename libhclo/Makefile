@@ -1,6 +1,7 @@
 CC     ?= cc
 CFLAGS += -Wall -Wextra -DH2O_USE_EPOLL=1 -Isrc $(shell pkg-config --cflags libh2o-evloop)
-LDLIBS += $(shell pkg-config --libs libh2o-evloop) -lssl -lcrypto -lz -lpthread -ldl -lm
+# the .pc file of libh2o-evloop declares no private libs: name brotli and zstd
+LDLIBS += $(shell pkg-config --libs libh2o-evloop) -lssl -lcrypto -lz -lzstd -lbrotlienc -lbrotlidec -lpthread -ldl -lm
 
 BUILD := build
 

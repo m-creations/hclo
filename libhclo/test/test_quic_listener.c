@@ -13,7 +13,8 @@
 #define PLAIN_TEST_PORT 17910
 #define QUIC_TEST_PORT 17911
 
-#define H3_CLIENT "/usr/local/bin/h2o-httpclient"
+/* from the h2o package, found on PATH */
+#define H3_CLIENT "h2o-httpclient"
 
 int mu_tests_run = 0;
 
@@ -85,7 +86,8 @@ static const char *all_tests(void)
 int main(void)
 {
     /* a missing h3 client fails with a readable message */
-    assert(access(H3_CLIENT, X_OK) == 0 && "h2o-httpclient not installed at " H3_CLIENT);
+    assert(system("command -v " H3_CLIENT " >/dev/null") == 0 &&
+           "h2o-httpclient not on PATH (apt install h2o)");
 
     hclo_server_t *server = hclo_server_create();
     hclo_hostconf_t *host = hclo_add_host(server, "default", 65535);
