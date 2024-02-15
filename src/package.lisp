@@ -31,4 +31,9 @@
            #:create-wakeup
            #:make-worker-pool
            #:start-async-worker-pool
-           #:defer-async))
+           #:defer-async
+           ;; outbound requests
+           #:http-request
+           #:http-error
+           #:http-error-status
+           #:http-error-url))

@@ -125,6 +125,41 @@ typedef void (*hclo_wakeup_fn)(int64_t handler_id);
  * event-loop thread. */
 int hclo_create_wakeup(hclo_server_t *server, hclo_wakeup_fn cb, int64_t handler_id);
 
+/* ------------------------------------------------------------------ */
+/* Outbound requests                                                   */
+/* ------------------------------------------------------------------ */
+
+/* Status codes of hclo_http_request, all negative. The HTTP status is
+ * reported separately. */
+#define HCLO_HTTP_OK            0
+#define HCLO_HTTP_E_INTERNAL   -1  /* allocation or event-loop failure */
+#define HCLO_HTTP_E_SMALL_BUF  -2  /* *body_len_out holds the length needed */
+#define HCLO_HTTP_E_BAD_ARG    -3
+#define HCLO_HTTP_E_URL        -4  /* url did not parse */
+#define HCLO_HTTP_E_CONNECT    -5  /* DNS, TCP or TLS handshake failed */
+#define HCLO_HTTP_E_TIMEOUT    -6
+#define HCLO_HTTP_E_RESPONSE   -7  /* connected, then the exchange broke */
+
+/* Performs one HTTP or HTTPS request and blocks until it completes.
+ * Not for use inside a request handler: call it from a worker thread.
+ *
+ * METHOD is "GET", "POST", ... . URL must be absolute and may be https.
+ * BODY may be NULL when BODY_LEN is 0.
+ *
+ * The response body is copied into BODY_OUT; *body_len_out receives its
+ * length, or the length required when the buffer was too small.
+ *
+ * TIMEOUT_MS bounds the whole exchange; zero means the default.
+ *
+ * TLS verification is always on: an untrusted or mismatched certificate
+ * fails with HCLO_HTTP_E_CONNECT. */
+int hclo_http_request(const char *method, const char *url,
+                      const hclo_header_t *headers, size_t nheaders,
+                      const char *body, size_t body_len,
+                      int timeout_ms,
+                      int *status,
+                      char *body_out, size_t body_cap, size_t *body_len_out);
+
 #ifdef __cplusplus
 }
 #endif

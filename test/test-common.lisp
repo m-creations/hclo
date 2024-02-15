@@ -11,6 +11,7 @@
 
 (defsuite* (test-hclo :in root-suite))
 
+(defparameter *http-client-port* 17910)
 (defparameter *dispatch-port* 17890)
 (defparameter *deferred-response-basic-port* 17891)
 (defparameter *deferred-response-cross-request-port* 17892)

@@ -24,4 +24,5 @@
    (:file "test-tls-listener")
    (:file "test-tls-configuration")
    (:file "test-quic-listener")
+   (:file "test-http-client")
    (:file "test-run")))

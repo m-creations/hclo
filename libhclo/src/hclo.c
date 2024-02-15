@@ -530,3 +530,294 @@ int hclo_create_wakeup(hclo_server_t *server, hclo_wakeup_fn cb, int64_t handler
     h2o_socket_read_start(sock, hclo_on_wakeup);
     return fd;
 }
+
+/* ------------------------------------------------------------------ */
+/* Outbound requests                                                   */
+/* ------------------------------------------------------------------ */
+
+/* One blocking call over h2o's callback-driven client; the callbacks
+ * share hclo_call_t. */
+
+#define HCLO_HTTP_DEFAULT_TIMEOUT 30000
+
+typedef struct {
+    /* request, filled before connecting and read back by on_connect */
+    h2o_iovec_t method;
+    h2o_url_t url;
+    h2o_header_t *headers;
+    size_t nheaders;
+    h2o_iovec_t body;
+    /* response */
+    int status;
+    h2o_buffer_t *body_buf;
+    /* completion */
+    int done;
+    int rc;
+} hclo_call_t;
+
+static int hclo_client_on_body(h2o_httpclient_t *client, const char *errstr,
+                               h2o_header_t *trailers, size_t num_trailers)
+{
+    hclo_call_t *call = client->data;
+
+    (void)trailers;
+    (void)num_trailers;
+
+    if (errstr != NULL && errstr != h2o_httpclient_error_is_eos) {
+        call->rc = HCLO_HTTP_E_RESPONSE;
+        call->done = 1;
+        return -1;
+    }
+
+    /* copy the chunk: the client reuses its buffer */
+    if ((*client->buf)->size != 0) {
+        h2o_buffer_append(&call->body_buf, (*client->buf)->bytes,
+                          (*client->buf)->size);
+        h2o_buffer_consume(&(*client->buf), (*client->buf)->size);
+    }
+
+    if (errstr == h2o_httpclient_error_is_eos) {
+        call->rc = HCLO_HTTP_OK;
+        call->done = 1;
+    }
+    return 0;
+}
+
+static h2o_httpclient_body_cb hclo_client_on_head(h2o_httpclient_t *client,
+                                                  const char *errstr,
+                                                  h2o_httpclient_on_head_t *args)
+{
+    hclo_call_t *call = client->data;
+
+    /* is_eos here: a response without a body, which is complete */
+    if (errstr != NULL && errstr != h2o_httpclient_error_is_eos) {
+        call->rc = HCLO_HTTP_E_RESPONSE;
+        call->done = 1;
+        return NULL;
+    }
+
+    call->status = args->status;
+
+    if (errstr == h2o_httpclient_error_is_eos) {
+        call->rc = HCLO_HTTP_OK;
+        call->done = 1;
+        return NULL;
+    }
+    return hclo_client_on_body;
+}
+
+static h2o_httpclient_head_cb hclo_client_on_connect(
+    h2o_httpclient_t *client, const char *errstr, h2o_iovec_t *method,
+    h2o_url_t *url, const h2o_header_t **headers, size_t *num_headers,
+    h2o_iovec_t *body, h2o_httpclient_proceed_req_cb *proceed_req_cb,
+    h2o_httpclient_properties_t *props, h2o_url_t *origin)
+{
+    hclo_call_t *call = client->data;
+
+    (void)props;
+    (void)origin;
+
+    if (errstr != NULL) {
+        /* nothing was sent: DNS, TCP or TLS failed */
+        call->rc = HCLO_HTTP_E_CONNECT;
+        call->done = 1;
+        return NULL;
+    }
+
+    *method = call->method;
+    *url = call->url;
+    *headers = call->headers;
+    *num_headers = call->nheaders;
+    *body = call->body;
+    *proceed_req_cb = NULL;   /* the whole body is supplied up front */
+
+    return hclo_client_on_head;
+}
+
+/* one event loop per calling thread, created on first use and kept */
+typedef struct {
+    h2o_evloop_t *loop;
+    h2o_multithread_queue_t *queue;
+    h2o_multithread_receiver_t getaddr_receiver;
+    SSL_CTX *ssl_ctx;
+} hclo_client_thread_t;
+
+static __thread hclo_client_thread_t hclo_client_self;
+
+static int hclo_client_thread_init(hclo_client_thread_t *self, int timeout_ms)
+{
+    (void)timeout_ms;
+
+    if (self->loop != NULL)
+        return HCLO_HTTP_OK;
+
+    if ((self->loop = h2o_evloop_create()) == NULL)
+        return HCLO_HTTP_E_INTERNAL;
+    self->queue = h2o_multithread_create_queue(self->loop);
+    h2o_multithread_register_receiver(self->queue, &self->getaddr_receiver,
+                                      h2o_hostinfo_getaddr_receiver);
+
+    if ((self->ssl_ctx = SSL_CTX_new(TLS_client_method())) == NULL)
+        return HCLO_HTTP_E_INTERNAL;
+    /* the platform's trust store */
+    if (SSL_CTX_set_default_verify_paths(self->ssl_ctx) != 1)
+        return HCLO_HTTP_E_INTERNAL;
+    SSL_CTX_set_verify(self->ssl_ctx,
+                       SSL_VERIFY_PEER | SSL_VERIFY_FAIL_IF_NO_PEER_CERT,
+                       NULL);
+
+    return HCLO_HTTP_OK;
+}
+
+int hclo_http_request(const char *method, const char *url,
+                      const hclo_header_t *headers, size_t nheaders,
+                      const char *body, size_t body_len,
+                      int timeout_ms,
+                      int *status,
+                      char *body_out, size_t body_cap, size_t *body_len_out)
+{
+    hclo_client_thread_t *self = &hclo_client_self;
+    h2o_mem_pool_t pool;
+    h2o_httpclient_ctx_t ctx;
+    hclo_call_t call;
+    uint64_t deadline;
+    int rc;
+
+    if (method == NULL || url == NULL || status == NULL ||
+        body_len_out == NULL || (body == NULL && body_len > 0))
+        return HCLO_HTTP_E_BAD_ARG;
+
+    if (timeout_ms <= 0)
+        timeout_ms = HCLO_HTTP_DEFAULT_TIMEOUT;
+
+    if ((rc = hclo_client_thread_init(self, timeout_ms)) != HCLO_HTTP_OK)
+        return rc;
+
+    h2o_mem_init_pool(&pool);
+    memset(&call, 0, sizeof(call));
+    call.rc = HCLO_HTTP_E_INTERNAL;
+    h2o_buffer_init(&call.body_buf, &h2o_socket_buffer_prototype);
+
+    if (h2o_url_parse(&pool, url, SIZE_MAX, &call.url) != 0) {
+        rc = HCLO_HTTP_E_URL;
+        goto done;
+    }
+
+    call.method = h2o_iovec_init(method, strlen(method));
+    call.body = h2o_iovec_init(body, body_len);
+
+    if (nheaders > 0 && headers == NULL) {
+        rc = HCLO_HTTP_E_BAD_ARG;
+        goto done;
+    }
+
+    /* h2o sends a body only with a declared length: add content-length */
+    {
+        int have_length = 0;
+        for (size_t i = 0; i < nheaders; i++) {
+            if (headers[i].name.len == 14 &&
+                strncasecmp(headers[i].name.base, "content-length", 14) == 0) {
+                have_length = 1;
+                break;
+            }
+        }
+        call.nheaders = nheaders + ((body_len > 0 && !have_length) ? 1 : 0);
+        call.headers = h2o_mem_alloc_pool(&pool, h2o_header_t,
+                                          call.nheaders > 0 ? call.nheaders : 1);
+        if (body_len > 0 && !have_length) {
+            char *digits = h2o_mem_alloc_pool(&pool, char, 32);
+            int n = snprintf(digits, 32, "%zu", body_len);
+            h2o_iovec_t *name = h2o_mem_alloc_pool(&pool, h2o_iovec_t, 1);
+            *name = h2o_iovec_init(H2O_STRLIT("content-length"));
+            call.headers[nheaders].name = name;
+            call.headers[nheaders].value = h2o_iovec_init(digits, (size_t)n);
+            call.headers[nheaders].orig_name = NULL;
+            call.headers[nheaders].flags = (h2o_header_flags_t){0};
+        }
+    }
+
+    if (nheaders > 0) {
+        for (size_t i = 0; i < nheaders; i++) {
+            /* the header name as a plain string, without h2o's token table */
+            h2o_iovec_t *name = h2o_mem_alloc_pool(&pool, h2o_iovec_t, 1);
+            *name = h2o_iovec_init(headers[i].name.base, headers[i].name.len);
+            call.headers[i].name = name;
+            call.headers[i].value =
+                h2o_iovec_init(headers[i].value.base, headers[i].value.len);
+            call.headers[i].orig_name = NULL;
+            call.headers[i].flags = (h2o_header_flags_t){0};
+        }
+    }
+
+    memset(&ctx, 0, sizeof(ctx));
+    ctx.loop = self->loop;
+    ctx.getaddr_receiver = &self->getaddr_receiver;
+    ctx.io_timeout = (uint64_t)timeout_ms;
+    ctx.connect_timeout = (uint64_t)timeout_ms;
+    ctx.first_byte_timeout = (uint64_t)timeout_ms;
+    /* no keepalive */
+    ctx.keepalive_timeout = 0;
+    ctx.max_buffer_size = 1024 * 1024;
+    ctx.protocol_selector.ratio.http2 = 100;
+
+    /* h2o connects to one address only: after a connect failure, retry
+     * once on IPv4 */
+    for (int attempt = 0; attempt < 2; attempt++) {
+        /* a socket pool per request, disposed before returning */
+        h2o_socketpool_t sockpool;
+        h2o_httpclient_connection_pool_t connpool;
+
+        h2o_socketpool_init_global(&sockpool, 0);
+        if (attempt == 1)
+            sockpool.address_family = AF_INET;
+        h2o_socketpool_set_timeout(&sockpool, (uint64_t)timeout_ms);
+        h2o_socketpool_register_loop(&sockpool, self->loop);
+        h2o_socketpool_set_ssl_ctx(&sockpool, self->ssl_ctx);
+        h2o_httpclient_connection_pool_init(&connpool, &sockpool);
+
+        call.done = 0;
+        call.rc = HCLO_HTTP_E_INTERNAL;
+        call.status = 0;
+        h2o_buffer_consume(&call.body_buf, call.body_buf->size);
+
+        h2o_httpclient_connect(NULL, &pool, &call, &ctx, &connpool,
+                               &call.url, NULL, hclo_client_on_connect);
+
+        deadline = h2o_now(self->loop) + (uint64_t)timeout_ms;
+        while (!call.done) {
+            uint64_t now = h2o_now(self->loop);
+            int32_t remaining = now >= deadline ? 0 : (int32_t)(deadline - now);
+            if (remaining <= 0) {
+                call.rc = HCLO_HTTP_E_TIMEOUT;
+                break;
+            }
+            if (h2o_evloop_run(self->loop, remaining) != 0) {
+                call.rc = HCLO_HTTP_E_INTERNAL;
+                break;
+            }
+        }
+        h2o_socketpool_dispose(&sockpool);
+
+        if (call.rc != HCLO_HTTP_E_CONNECT)
+            break;
+    }
+    rc = call.rc;
+
+    if (rc == HCLO_HTTP_OK) {
+        *status = call.status;
+        *body_len_out = call.body_buf->size;
+        if (body_cap < call.body_buf->size) {
+            rc = HCLO_HTTP_E_SMALL_BUF;
+        } else if (call.body_buf->size > 0) {
+            if (body_out == NULL)
+                rc = HCLO_HTTP_E_BAD_ARG;
+            else
+                memcpy(body_out, call.body_buf->bytes, call.body_buf->size);
+        }
+    }
+
+done:
+    h2o_buffer_dispose(&call.body_buf);
+    h2o_mem_clear_pool(&pool);
+    return rc;
+}

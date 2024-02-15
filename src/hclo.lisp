@@ -260,3 +260,70 @@
     (hclo-ffi.functions:hclo-pending-on-cancel pending (autowrap:callback 'cancel-trampoline) id)
     (%submit-job pool id worker-fn)
     pending))
+
+(cffi:defcfun ("hclo_http_request" %http-request) :int
+  (method :string) (url :string)
+  (headers :pointer) (nheaders :size)
+  (body :pointer) (body-len :size)
+  (timeout-ms :int)
+  (status :pointer)
+  (body-out :pointer) (body-cap :size) (body-len-out :pointer))
+
+(defparameter *http-status-explanations*
+  '((-1 . "the HTTP client failed internally")
+    (-2 . "the response did not fit the supplied buffer")
+    (-3 . "an argument was missing or nonsensical")
+    (-4 . "the URL could not be parsed")
+    (-5 . "could not connect -- name resolution, TCP, or the TLS handshake")
+    (-6 . "the request timed out")
+    (-7 . "the connection broke after it was established")))
+
+(define-condition http-error (error)
+  ((status :initarg :status :reader http-error-status)
+   (url :initarg :url :reader http-error-url))
+  (:report (lambda (condition stream)
+             (format stream "request to ~a failed: ~a"
+                     (http-error-url condition)
+                     (or (cdr (assoc (http-error-status condition)
+                                     *http-status-explanations*))
+                         (format nil "unknown status ~a"
+                                 (http-error-status condition)))))))
+
+(defparameter *http-default-response-limit* (* 8 1024 1024))
+
+(defun http-request (url &key (method "GET") headers body
+                              (timeout 30000)
+                              (limit *http-default-response-limit*))
+  (%call-with-response-args
+   headers body
+   (lambda (c-headers nheaders body-ptr body-len)
+     (let ((capacity (min 65536 limit)))
+       (loop
+         (cffi:with-foreign-objects ((status :int) (written :size))
+           (setf (cffi:mem-ref written :size) 0)
+           (let* ((buffer (cffi:foreign-alloc :uint8 :count (max 1 capacity)))
+                  (rc (unwind-protect
+                           (%http-request method url
+                                          (autowrap:ptr c-headers) nheaders
+                                          body-ptr body-len
+                                          timeout status
+                                          buffer capacity written)
+                        nil))
+                  (needed (cffi:mem-ref written :size)))
+             (unwind-protect
+                  (cond
+                    ((zerop rc)
+                     (return (values (cffi:mem-ref status :int)
+                                     (%foreign-octets buffer needed))))
+                    ;; -2: the shim reports the size it needs; grow once and ask again
+                    ((and (= rc -2) (> needed capacity) (<= needed limit))
+                     (setf capacity needed))
+                    ((= rc -2)
+                     (error 'http-error :status rc :url url))
+                    (t (error 'http-error :status rc :url url)))
+               (cffi:foreign-free buffer)))))))))
+
+(defun %foreign-octets (pointer length)
+  (let ((result (make-array length :element-type '(unsigned-byte 8))))
+    (dotimes (i length result)
+      (setf (aref result i) (cffi:mem-aref pointer :uint8 i)))))
