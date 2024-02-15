@@ -23,7 +23,8 @@ The project contains some heterogenous parts:
 - h2o comes from the ~libh2o-evloop-dev~ package, built from the
   upstream ~master~ branch, which is intended for public use and
   contains the latest fixes
-- ~libhclo/src~: the C shim library code and headers
+- ~libhclo/src~: the C shim library code and headers (inbound serving
+  and one blocking outbound request, ~hclo:http-request~)
 - ~libhclo/test~: tests for the C shim library
 - ~src~: the lisp sources
 - ~test~: the lisp tests
