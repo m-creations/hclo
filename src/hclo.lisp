@@ -261,6 +261,76 @@
     (%submit-job pool id worker-fn)
     pending))
 
+(cffi:defcfun ("hclo_stream_send" %stream-send) :int
+  (pending :pointer) (status :int) (reason :string)
+  (headers :pointer) (nheaders :size)
+  (body :pointer) (body-len :size))
+
+(cffi:defcfun ("hclo_stream_close" %stream-close) :void
+  (pending :pointer))
+
+(defstruct (response-stream (:constructor %make-response-stream))
+  pending
+  close-id
+  (open t))
+
+(defvar *stream-close-table* (make-hash-table))
+
+(defvar *next-stream-id* 0)
+
+(autowrap:defcallback stream-close-trampoline :void ((id :long-long))
+  (let ((entry (gethash id *stream-close-table*)))
+    (remhash id *stream-close-table*)
+    (when entry
+      (destructuring-bind (stream . on-close) entry
+        (setf (response-stream-open stream) nil)
+        (when on-close
+          (handler-case (funcall on-close)
+            (error (e) (warn "hclo stream on-close handler signaled ~a" e))))))))
+
+(defun start-stream (req &key (status 200) (reason "OK") headers on-close)
+  "Defer REQ and send STATUS/REASON/HEADERS as the head of a
+streaming response. Returns a response-stream for stream-send and
+stream-close. ON-CLOSE, if given, runs on the event-loop thread when
+the client disconnects before the stream is closed. Event-loop
+thread only."
+  (let* ((pending (defer-response req))
+         (stream (%make-response-stream :pending pending))
+         (id (incf *next-stream-id*)))
+    (setf (response-stream-close-id stream) id
+          (gethash id *stream-close-table*) (cons stream on-close))
+    (hclo-ffi.functions:hclo-pending-on-cancel
+     pending (autowrap:callback 'stream-close-trampoline) id)
+    (%call-with-response-args
+     headers nil
+     (lambda (c-headers nheaders body-ptr body-len)
+       (declare (ignore body-ptr body-len))
+       (%stream-send (autowrap:ptr pending) status reason
+                     (autowrap:ptr c-headers) nheaders
+                     (cffi:null-pointer) 0)))
+    stream))
+
+(defun stream-send (stream body)
+  "Append BODY (a string or octet vector) to STREAM. Returns true
+while the stream accepts data, nil once the client is gone.
+Event-loop thread only."
+  (when (response-stream-open stream)
+    (let* ((octets (%octets body))
+           (ptr (%alloc-octets octets)))
+      (unwind-protect
+          (zerop (%stream-send (autowrap:ptr (response-stream-pending stream))
+                               0 "" (cffi:null-pointer) 0
+                               ptr (length octets)))
+        (cffi:foreign-free ptr)))))
+
+(defun stream-close (stream)
+  "End STREAM once its queued chunks are written. The on-close
+callback is dropped, not called. Event-loop thread only."
+  (remhash (response-stream-close-id stream) *stream-close-table*)
+  (when (response-stream-open stream)
+    (setf (response-stream-open stream) nil)
+    (%stream-close (autowrap:ptr (response-stream-pending stream)))))
+
 (cffi:defcfun ("hclo_http_request" %http-request) :int
   (method :string) (url :string)
   (headers :pointer) (nheaders :size)

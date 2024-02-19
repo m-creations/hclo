@@ -6,6 +6,7 @@
 #include <errno.h>
 #include <netinet/in.h>
 #include <signal.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/eventfd.h>
 #include <sys/socket.h>
@@ -406,10 +407,9 @@ void hclo_run(hclo_server_t *server)
     }
 }
 
-static void hclo_send(h2o_req_t *hreq, int status, const char *reason, const hclo_header_t *headers, size_t nheaders,
-                       const char *body, size_t body_len)
+static void hclo_set_head(h2o_req_t *hreq, int status, const char *reason, const hclo_header_t *headers,
+                           size_t nheaders)
 {
-    h2o_iovec_t buf;
     size_t i;
 
     hreq->res.status = status;
@@ -420,7 +420,14 @@ static void hclo_send(h2o_req_t *hreq, int status, const char *reason, const hcl
         h2o_add_header_by_str(&hreq->pool, &hreq->res.headers, lc_name.base, lc_name.len, 1, headers[i].name.base,
                                headers[i].value.base, headers[i].value.len);
     }
+}
 
+static void hclo_send(h2o_req_t *hreq, int status, const char *reason, const hclo_header_t *headers, size_t nheaders,
+                       const char *body, size_t body_len)
+{
+    h2o_iovec_t buf;
+
+    hclo_set_head(hreq, status, reason, headers, nheaders);
     buf = h2o_strdup(&hreq->pool, body, body_len);
     h2o_send(hreq, &buf, 1, H2O_SEND_STATE_FINAL);
 }
@@ -435,24 +442,51 @@ void hclo_respond(hclo_request_t *req, int status, const char *reason, const hcl
     hclo_send(hreq, status, reason, headers, nheaders, body, body_len);
 }
 
+struct hclo_chunk {
+    struct hclo_chunk *next;
+    size_t len;
+    char data[];
+};
+
 struct hclo_pending {
     h2o_generator_t super;
     h2o_req_t *req;
     hclo_cancel_fn cancel_cb;
     int64_t cancel_handler_id;
+    /* streaming state; all zero for a plain deferred response */
+    int started;
+    int inflight;
+    int closing;
+    struct hclo_chunk *q_head;
+    struct hclo_chunk *q_tail;
+    struct hclo_chunk *sent;
 };
+
+static void hclo_stream_pump(hclo_pending_t *pending);
 
 static void hclo_pending_proceed(h2o_generator_t *self, h2o_req_t *req)
 {
-    (void)self;
+    hclo_pending_t *pending = (hclo_pending_t *)self;
     (void)req;
+    pending->inflight = 0;
+    free(pending->sent); /* the chunk h2o has finished writing */
+    pending->sent = NULL;
+    hclo_stream_pump(pending);
 }
 
 static void hclo_pending_stop(h2o_generator_t *self, h2o_req_t *req)
 {
     hclo_pending_t *pending = (hclo_pending_t *)self;
+    struct hclo_chunk *chunk, *next;
     (void)req;
     pending->req = NULL;
+    for (chunk = pending->q_head; chunk != NULL; chunk = next) {
+        next = chunk->next;
+        free(chunk);
+    }
+    pending->q_head = pending->q_tail = NULL;
+    free(pending->sent);
+    pending->sent = NULL;
     if (pending->cancel_cb != NULL)
         pending->cancel_cb(pending->cancel_handler_id);
 }
@@ -483,6 +517,11 @@ hclo_pending_t *hclo_defer_response(hclo_request_t *req)
     pending->req = hreq;
     pending->cancel_cb = NULL; /* h2o_mem_alloc_pool does not zero memory */
     pending->cancel_handler_id = 0;
+    pending->started = 0;
+    pending->inflight = 0;
+    pending->closing = 0;
+    pending->q_head = pending->q_tail = NULL;
+    pending->sent = NULL;
     h2o_start_response(hreq, &pending->super);
     return pending;
 }
@@ -820,4 +859,75 @@ done:
     h2o_buffer_dispose(&call.body_buf);
     h2o_mem_clear_pool(&pool);
     return rc;
+}
+
+static void hclo_stream_pump(hclo_pending_t *pending)
+{
+    struct hclo_chunk *chunk;
+    h2o_iovec_t buf;
+
+    if (pending->req == NULL || pending->inflight)
+        return;
+    chunk = pending->q_head;
+    if (chunk == NULL) {
+        if (pending->closing) {
+            pending->inflight = 1;
+            h2o_send(pending->req, NULL, 0, H2O_SEND_STATE_FINAL);
+        }
+        return;
+    }
+    pending->q_head = chunk->next;
+    if (pending->q_head == NULL)
+        pending->q_tail = NULL;
+    pending->sent = chunk;
+    pending->inflight = 1;
+    buf = h2o_iovec_init(chunk->data, chunk->len);
+    h2o_send(pending->req, &buf, 1, H2O_SEND_STATE_IN_PROGRESS);
+}
+
+int hclo_stream_send(hclo_pending_t *pending, int status, const char *reason, const hclo_header_t *headers,
+                      size_t nheaders, const char *body, size_t body_len)
+{
+    struct hclo_chunk *chunk;
+
+    if (pending->req == NULL)
+        return -1;
+    if (!pending->started) {
+        hclo_set_head(pending->req, status, reason, headers, nheaders);
+        pending->started = 1;
+        if (body_len == 0) {
+            /* nothing to queue: flush the head on its own */
+            pending->inflight = 1;
+            h2o_send(pending->req, NULL, 0, H2O_SEND_STATE_IN_PROGRESS);
+            return 0;
+        }
+    }
+    if (body_len > 0) {
+        chunk = malloc(sizeof(*chunk) + body_len);
+        if (chunk == NULL)
+            return -1;
+        chunk->next = NULL;
+        chunk->len = body_len;
+        memcpy(chunk->data, body, body_len);
+        if (pending->q_tail != NULL)
+            pending->q_tail->next = chunk;
+        else
+            pending->q_head = chunk;
+        pending->q_tail = chunk;
+    }
+    hclo_stream_pump(pending);
+    return 0;
+}
+
+void hclo_stream_close(hclo_pending_t *pending)
+{
+    if (pending->req == NULL)
+        return;
+    if (!pending->started) {
+        /* a stream that never sent a head closes as an empty 204 */
+        hclo_set_head(pending->req, 204, "No Content", NULL, 0);
+        pending->started = 1;
+    }
+    pending->closing = 1;
+    hclo_stream_pump(pending);
 }

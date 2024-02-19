@@ -22,6 +22,9 @@
            #:respond
            #:defer-response
            #:complete-response
+           #:start-stream
+           #:stream-send
+           #:stream-close
            #:request-method
            #:request-path
            #:request-query

@@ -16,6 +16,17 @@ A small C library (libhclo) acts as a shim between both worlds.
   no Alt-Svc advertisement is set up --- clients must dial h3 directly,
   or a handler can send ~alt-svc: h3=":PORT"~ from a TCP listener.
 
+** Response styles
+
+- Synchronous: ~respond~ answers within the handler.
+- Deferred: ~defer-response~ + ~complete-response~ answer later
+  without blocking the event loop (~defer-async~ runs the work on a
+  pool and completes on the loop thread).
+- Streaming: ~start-stream~ + ~stream-send~ + ~stream-close~ send a
+  response in pieces --- chunked on HTTP/1.1, DATA frames on h2/h3 ---
+  for long-lived responses such as Server-Sent Events; ~:on-close~
+  reports the client going away.
+
 ** Project structure
 
 The project contains some heterogenous parts:

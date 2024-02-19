@@ -27,6 +27,10 @@
 (defparameter *tls-client-ca-file-port* 17901)
 (defparameter *quic-listener-plain-port* 17903)
 (defparameter *quic-listener-quic-port* 17904)
+;; not adjacent to *http-client-port*: that suite expects the next port free
+(defparameter *streaming-basic-port* 17920)
+(defparameter *streaming-cross-request-port* 17921)
+(defparameter *streaming-close-callback-port* 17922)
 
 (defun run-curl (args)
   (multiple-value-bind (output error-output exit-code)

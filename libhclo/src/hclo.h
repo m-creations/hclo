@@ -115,6 +115,23 @@ typedef void (*hclo_cancel_fn)(int64_t handler_id);
  * before completion. Overwrites a callback registered earlier. */
 void hclo_pending_on_cancel(hclo_pending_t *pending, hclo_cancel_fn cb, int64_t handler_id);
 
+/* Streaming responses: a deferred response sent in pieces.
+ * The first call sends STATUS/REASON/HEADERS as the response head
+ * together with the first chunk (or, with BODY_LEN 0, just the head);
+ * every later call appends a chunk, and STATUS/REASON/HEADERS are then
+ * ignored. Chunks are copied before returning and queued as h2o
+ * consumes them, so the caller's buffer can be freed immediately.
+ * Returns 0, or -1 after the client disconnected (or on allocation
+ * failure). Do not mix with hclo_complete_response on the same
+ * PENDING. Event-loop thread only. */
+int hclo_stream_send(hclo_pending_t *pending, int status, const char *reason, const hclo_header_t *headers,
+                      size_t nheaders, const char *body, size_t body_len);
+
+/* Ends a streaming response once every queued chunk has been written.
+ * A pending whose head was never sent is closed as 204. A no-op after
+ * the client disconnected. Event-loop thread only. */
+void hclo_stream_close(hclo_pending_t *pending);
+
 /* handler_id is opaque to the shim, round-tripped back to the caller --
  * same convention as hclo_handler_fn. */
 typedef void (*hclo_wakeup_fn)(int64_t handler_id);

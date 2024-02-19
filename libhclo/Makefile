@@ -5,7 +5,7 @@ LDLIBS += $(shell pkg-config --libs libh2o-evloop) -lssl -lcrypto -lz -lzstd -lb
 
 BUILD := build
 
-TESTS := test_dispatch test_deferred_responses test_async_worker_pool test_tls_listener test_tls_configuration test_quic_listener
+TESTS := test_dispatch test_deferred_responses test_streaming_responses test_async_worker_pool test_tls_listener test_tls_configuration test_quic_listener
 
 .PHONY: test lib clean
 

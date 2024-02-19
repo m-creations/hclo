@@ -20,6 +20,7 @@
   ((:file "test-common")
    (:file "test-dispatch")
    (:file "test-deferred-responses")
+   (:file "test-streaming-responses")
    (:file "test-async-worker-pool")
    (:file "test-tls-listener")
    (:file "test-tls-configuration")
