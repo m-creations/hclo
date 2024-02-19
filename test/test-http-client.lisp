@@ -28,6 +28,9 @@
      (lambda (req)
        (hclo:respond req 200 "OK"
                      :body (make-string 200000 :initial-element #\x))))
+    (hclo:register-handler
+     host "/hang"
+     (lambda (req) (hclo:defer-response req)))
     (is (zerop (hclo:listen-on server "127.0.0.1" *http-client-port*)))
     (sb-thread:make-thread (lambda () (hclo:run server))
                            :name "hclo-evloop-http-client")
@@ -81,4 +84,16 @@
                                    (+ *http-client-port* 1))))
 
       ;; Not a URL at all.
-      (signals hclo:http-error (hclo:http-request "not-a-url")))))
+      (signals hclo:http-error (hclo:http-request "not-a-url"))
+
+      ;; the calls after a timed-out request get their own answers
+      (loop repeat 20
+            do (signals hclo:http-error
+                 (hclo:http-request (url "/hang") :timeout 50))
+               (multiple-value-bind (status body)
+                   (hclo:http-request (url "/teapot"))
+                 (is (= 418 status))
+                 (is (string= "short and stout"
+                              (sb-ext:octets-to-string
+                               body :external-format :utf-8))))
+               (is (= 204 (hclo:http-request (url "/empty"))))))))

@@ -719,6 +719,7 @@ int hclo_http_request(const char *method, const char *url,
     h2o_mem_pool_t pool;
     h2o_httpclient_ctx_t ctx;
     hclo_call_t call;
+    h2o_httpclient_t *client;
     uint64_t deadline;
     int rc;
 
@@ -819,7 +820,8 @@ int hclo_http_request(const char *method, const char *url,
         call.status = 0;
         h2o_buffer_consume(&call.body_buf, call.body_buf->size);
 
-        h2o_httpclient_connect(NULL, &pool, &call, &ctx, &connpool,
+        client = NULL;
+        h2o_httpclient_connect(&client, &pool, &call, &ctx, &connpool,
                                &call.url, NULL, hclo_client_on_connect);
 
         deadline = h2o_now(self->loop) + (uint64_t)timeout_ms;
@@ -835,6 +837,10 @@ int hclo_http_request(const char *method, const char *url,
                 break;
             }
         }
+        /* cancel: the request is still in flight and points into this
+         * stack frame */
+        if (!call.done && client != NULL)
+            client->cancel(client);
         h2o_socketpool_dispose(&sockpool);
 
         if (call.rc != HCLO_HTTP_E_CONNECT)
