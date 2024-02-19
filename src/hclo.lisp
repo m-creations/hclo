@@ -188,6 +188,7 @@
 
 (defstruct (%worker-pool (:conc-name %pool-))
   (jobs '())
+  (jobs-tail nil)
   (lock (sb-thread:make-mutex :name "hclo-worker-pool-jobs"))
   (cvar (sb-thread:make-waitqueue :name "hclo-worker-pool-jobs"))
   (shutdown-p nil)
@@ -201,7 +202,9 @@
               do (sb-thread:condition-wait (%pool-cvar pool) (%pool-lock pool)))
         (when (%pool-shutdown-p pool)
           (return-from %pool-loop))
-        (setf job (pop (%pool-jobs pool))))
+        (setf job (pop (%pool-jobs pool)))
+        (unless (%pool-jobs pool)
+          (setf (%pool-jobs-tail pool) nil)))
       (destructuring-bind (id . thunk) job
         (%enqueue-result id (handler-case (cons :ok (funcall thunk))
                               (error (e) (cons :error (princ-to-string e)))))))))
@@ -215,7 +218,11 @@
 
 (defun %submit-job (pool id thunk)
   (sb-thread:with-mutex ((%pool-lock pool))
-    (push (cons id thunk) (%pool-jobs pool))
+    (let ((cell (list (cons id thunk))))
+      (if (%pool-jobs-tail pool)
+          (setf (cdr (%pool-jobs-tail pool)) cell)
+          (setf (%pool-jobs pool) cell))
+      (setf (%pool-jobs-tail pool) cell))
     (sb-thread:condition-notify (%pool-cvar pool))))
 
 (defvar *pending-table* (make-hash-table))
