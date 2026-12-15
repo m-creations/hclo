@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: © 2024 m-creations GmbH
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
 # libhclo Debian package pipeline: on an annotated tag, builds the .deb
 # for each target distro and uploads it to an apt repository.
 #

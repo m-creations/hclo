@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: © 2023 m-creations GmbH
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
 CC     ?= cc
 CFLAGS += -Wall -Wextra -DH2O_USE_EPOLL=1 -Isrc $(shell pkg-config --cflags libh2o-evloop)
 # the .pc file of libh2o-evloop declares no private libs: name brotli and zstd

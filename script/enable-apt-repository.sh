@@ -1,4 +1,7 @@
 #!/bin/bash
+# SPDX-FileCopyrightText: © 2024 m-creations GmbH
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
 # Enables the apt repository that holds libh2o-evloop-dev for the running
 # distro (meant for CI containers). Reads are authenticated: the
 # credentials come from NET_RC (base64 netrc, instance-level CI

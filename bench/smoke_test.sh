@@ -1,4 +1,7 @@
 #!/bin/sh
+# SPDX-FileCopyrightText: © 2023 m-creations GmbH
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
 # Smoke-tests every bench variant after `make build`; each curl is retried.
 set -u
 cd "$(dirname "$0")"

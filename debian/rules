@@ -1,4 +1,7 @@
 #!/usr/bin/make -f
+# SPDX-FileCopyrightText: © 2024 m-creations GmbH
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
 # libhclo links libh2o-evloop.a statically: no runtime dependency on h2o.
 
 include /usr/share/dpkg/buildflags.mk

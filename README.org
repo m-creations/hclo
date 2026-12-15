@@ -40,12 +40,20 @@ The project contains some heterogenous parts:
 - ~src~: the lisp sources
 - ~test~: the lisp tests
 
+** Contributions
+
+see [[./CONTRIBUTING.org][CONTRIBUTING.org]]
+
 ** Licence
 
-GNU Affero General Public License, version 3 or later.
+The software in this project is published under [[./LICENSES/AGPL-3.0-or-later.txt][GNU Affero General Public License, version 3 or later]]. m-creations GmbH also offers the library under commercial licences.
 
 The shared library =libhclo= links h2o and the libraries h2o bundles
 statically; =NOTICE= lists them and =LICENCES/= holds their licence
 texts.
 
+We use the [[https://reuse.software/][REUSE specification]] to specify the licence of each file.
 
+SPDX-License-Identifier: AGPL-3.0-or-later
+
+SPDX-FileCopyrightText: © 2023 m-creations GmbH

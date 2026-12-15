@@ -2,9 +2,10 @@ hclo
 Copyright © 2023-present m-creations GmbH
 
 hclo is published under the GNU Affero General Public License, version
-3 or later; its text is in LICENCE.
+3 or later; its text is in LICENSES/AGPL-3.0-or-later.txt.
 
 
+REUSE-IgnoreStart
 The shared library libhclo contains the following third-party
 software, linked in from the static library of h2o (libh2o-evloop):
 
@@ -49,3 +50,7 @@ software, linked in from the static library of h2o (libh2o-evloop):
 libhclo/test/minunit.h is the classic MinUnit,
 http://www.jera.com/techinfo/jtns/jtn002.html, which is in the public
 domain.
+REUSE-IgnoreEnd
+
+SPDX-License-Identifier: AGPL-3.0-or-later
+SPDX-FileCopyrightText: © 2023 m-creations GmbH

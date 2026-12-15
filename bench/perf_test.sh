@@ -1,4 +1,7 @@
 #!/bin/sh
+# SPDX-FileCopyrightText: © 2023 m-creations GmbH
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
 # Sequential h2load benchmark of the echo servers, one at a time.
 # CONCURRENCY and DURATION override h2load's -c and -D.
 set -u

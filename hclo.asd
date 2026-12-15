@@ -1,4 +1,5 @@
-;;;; SPDX-License-Identifier: AGPL-3.0-or-later
+;;; SPDX-FileCopyrightText: © 2023 m-creations GmbH
+;;; SPDX-License-Identifier: AGPL-3.0-or-later
 
 (asdf:defsystem #:hclo
   :description "Common Lisp handlers for the h2o HTTP server, via the libhclo C shim"

@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: © 2023 m-creations GmbH
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
 CC     ?= cc
 CFLAGS += -O2 -DH2O_USE_EPOLL=1 $(shell pkg-config --cflags libh2o-evloop)
 LDLIBS += $(shell pkg-config --libs libh2o-evloop) -lssl -lcrypto -lz -lzstd -lbrotlienc -lbrotlidec -lpthread -ldl -lm

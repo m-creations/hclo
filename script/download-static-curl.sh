@@ -1,4 +1,7 @@
 #!/bin/sh
+# SPDX-FileCopyrightText: © 2023 m-creations GmbH
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
 # Downloads a static curl binary with HTTP/3 support from
 # https://github.com/stunnel/static-curl for this machine's architecture
 # and libc.
