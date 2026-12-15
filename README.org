@@ -49,8 +49,8 @@ see [[./CONTRIBUTING.org][CONTRIBUTING.org]]
 The software in this project is published under [[./LICENSES/AGPL-3.0-or-later.txt][GNU Affero General Public License, version 3 or later]]. m-creations GmbH also offers the library under commercial licences.
 
 The shared library =libhclo= links h2o and the libraries h2o bundles
-statically; =NOTICE= lists them and =LICENCES/= holds their licence
-texts.
+statically; =NOTICE= lists them with their copyright and licence, and
+the Debian package carries their licence texts in its copyright file.
 
 We use the [[https://reuse.software/][REUSE specification]] to specify the licence of each file.
 

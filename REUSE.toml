@@ -28,63 +28,9 @@ path = "libhclo/test/minunit.h"
 SPDX-FileCopyrightText = "MinUnit, http://www.jera.com/techinfo/jtns/jtn002.html"
 SPDX-License-Identifier = "LicenseRef-MinUnit"
 
-
+# NOTICE quotes the copyright of third-party material; it is not its own
 [[annotations]]
-path = "LICENCES/h2o-LICENSE"
-SPDX-FileCopyrightText = "Copyright (c) 2014 DeNA Co., Ltd."
-SPDX-License-Identifier = "MIT"
-
-[[annotations]]
-path = "LICENCES/quicly-LICENSE"
-SPDX-FileCopyrightText = "Copyright (c) 2017 Fastly, Kazuho Oku"
-SPDX-License-Identifier = "MIT"
-
-[[annotations]]
-path = "LICENCES/picotls-LICENSE"
-SPDX-FileCopyrightText = "Copyright (c) 2016 DeNA Co., Ltd., Kazuho Oku"
-SPDX-License-Identifier = "MIT"
-
-# picohttpparser is offered under the MIT licence or the Perl licence;
-# hclo uses it under the MIT licence.
-[[annotations]]
-path = "LICENCES/picohttpparser-LICENSE"
-SPDX-FileCopyrightText = "Copyright (c) 2009-2014 Kazuho Oku, Tokuhiro Matsuno, Daisuke Murase, Shigeo Mitsunari"
-SPDX-License-Identifier = "MIT"
-
-[[annotations]]
-path = "LICENCES/cloexec-LICENSE"
-SPDX-FileCopyrightText = "Copyright (c) 2015 DeNA Co., Ltd."
-SPDX-License-Identifier = "MIT"
-
-[[annotations]]
-path = "LICENCES/libgkc-LICENSE"
-SPDX-FileCopyrightText = "Copyright (c) 2016 Fastly, Inc."
-SPDX-License-Identifier = "MIT"
-
-[[annotations]]
-path = "LICENCES/libyrmcds-COPYING"
-SPDX-FileCopyrightText = "Copyright (c) 2013-2015, Cybozu et al."
-SPDX-License-Identifier = "BSD-2-Clause"
-
-[[annotations]]
-path = "LICENCES/hiredis-COPYING"
-SPDX-FileCopyrightText = [
-  "Copyright (c) 2009-2011, Salvatore Sanfilippo",
-  "Copyright (c) 2010-2011, Pieter Noordhuis",
-]
-SPDX-License-Identifier = "BSD-3-Clause"
-
-[[annotations]]
-path = "LICENCES/cifra-COPYING"
-SPDX-FileCopyrightText = "Joseph Birr-Pixton"
-SPDX-License-Identifier = "CC0-1.0"
-
-[[annotations]]
-path = "LICENCES/curve25519-donna-LICENSE"
-SPDX-FileCopyrightText = "Copyright 2008, Google Inc."
-SPDX-License-Identifier = "BSD-3-Clause"
-
-[[annotations]]
-path = "LICENCES/micro-ecc-LICENSE.txt"
-SPDX-FileCopyrightText = "Copyright (c) 2014, Kenneth MacKay"
-SPDX-License-Identifier = "BSD-2-Clause"
+path = "NOTICE"
+precedence = "override"
+SPDX-FileCopyrightText = "2023 m-creations GmbH"
+SPDX-License-Identifier = "AGPL-3.0-or-later"
