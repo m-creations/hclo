@@ -35,8 +35,9 @@ stages: [package]
     - codename=$(. /etc/os-release && echo "$VERSION_CODENAME")
     # tag vX.Y.Z -> deb version X.Y.Z-1~<codename>1
     - version="${CI_COMMIT_TAG#v}-1~${codename}1"
+    # the suffix ~<codename>1 sorts below the plain version of the changelog
     - dch --newversion "$version" --distribution "$codename"
-        --force-distribution "release $CI_COMMIT_TAG for $codename"
+        --force-distribution --force-bad-version "release $CI_COMMIT_TAG for $codename"
     - dpkg-buildpackage -us -uc -b
     - deb=$(ls ../libhclo0_*.deb)
     - dev=$(ls ../libhclo-dev_*.deb)
