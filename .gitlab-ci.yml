@@ -38,7 +38,7 @@ stages: [package]
     - dch --newversion "$version" --distribution "$codename"
         --force-distribution "release $CI_COMMIT_TAG for $codename"
     - dpkg-buildpackage -us -uc -b
-    - deb=$(ls ../libhclo_*.deb)
+    - deb=$(ls ../libhclo0_*.deb)
     - dev=$(ls ../libhclo-dev_*.deb)
     - 'curl --netrc --fail -H "Content-Type: multipart/form-data"
         --data-binary "@$deb"

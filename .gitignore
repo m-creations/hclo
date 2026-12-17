@@ -12,7 +12,7 @@
 /debian/debhelper-build-stamp
 /debian/files
 /debian/*.substvars
-/debian/libhclo/
+/debian/libhclo0/
 /debian/libhclo-dev/
-/debian/libhclo-dbgsym/
+/debian/libhclo0-dbgsym/
 /.tmp.dprobes.h

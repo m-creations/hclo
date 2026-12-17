@@ -1,12 +1,19 @@
+libhclo (0.8.0-1) unstable; urgency=medium
+
+  * The library carries the soname libhclo.so.0; the packages are
+    libhclo0 and libhclo-dev, which replaces the former libhclo.
+
+ -- m-creations GmbH <information@m-creations.com>  Thu, 17 Dec 2026 15:00:00 +0100
+
 libhclo (0.5.9-1~resolute1) resolute; urgency=medium
 
   * release 0.5.9 for resolute
 
- -- m-creations GmbH <info@m-creations.net>  Sat, 08 Aug 2026 18:00:23 +0200
+ -- m-creations GmbH <information@m-creations.com>  Sat, 08 Aug 2026 18:00:23 +0200
 
 libhclo (0.0.0-1) unstable; urgency=medium
 
   * Placeholder — CI rewrites this entry with the tag version and
     distro suffix before dpkg-buildpackage (see .gitlab-ci.yml).
 
- -- m-creations GmbH <info@m-creations.net>  Fri, 08 Aug 2026 12:00:00 +0000
+ -- m-creations GmbH <information@m-creations.com>  Fri, 08 Aug 2026 12:00:00 +0000

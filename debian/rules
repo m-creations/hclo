@@ -16,10 +16,12 @@ override_dh_auto_build:
 	$(MAKE) -C libhclo lib
 
 override_dh_auto_install:
-	install -D -m 0644 libhclo/build/libhclo.so \
-	  debian/libhclo/usr/lib/$(DEB_HOST_MULTIARCH)/libhclo.so
+	install -D -m 0644 libhclo/build/libhclo.so.0 \
+	  debian/libhclo0/usr/lib/$(DEB_HOST_MULTIARCH)/libhclo.so.0
 	install -D -m 0644 libhclo/src/hclo.h \
 	  debian/libhclo-dev/usr/include/hclo.h
+	install -d debian/libhclo-dev/usr/lib/$(DEB_HOST_MULTIARCH)
+	ln -s libhclo.so.0 debian/libhclo-dev/usr/lib/$(DEB_HOST_MULTIARCH)/libhclo.so
 
 override_dh_auto_test:
 	# the C unit tests are not run here

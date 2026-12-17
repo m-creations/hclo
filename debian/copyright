@@ -1,6 +1,6 @@
 Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
 Upstream-Name: hclo
-Upstream-Contact: m-creations GmbH <info@m-creations.net>
+Upstream-Contact: m-creations GmbH <information@m-creations.com>
 Comment:
  The binary package libhclo is linked with the static library of h2o
  (libh2o-evloop) and contains the third-party software listed below,

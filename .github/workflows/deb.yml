@@ -1,0 +1,24 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: © 2026 m-creations GmbH
+#
+# Builds the packages libhclo0 and libhclo-dev for every suite and
+# architecture, with libh2o-evloop-dev from the apt repository of
+# m-creations; a tag attaches them to its release.
+
+name: "Debian packages"
+on:
+  push:
+    branches: [main]
+    tags: ['*']
+  pull_request:
+
+# the reusable workflow attaches the packages to the release of a tag
+permissions:
+  contents: write
+
+jobs:
+  deb:
+    uses: m-creations/apt/.github/workflows/build-deb.yml@main
+    with:
+      apt: true
+      version-from-tag: true

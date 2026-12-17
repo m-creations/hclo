@@ -4,7 +4,7 @@
 Source: libhclo
 Section: libs
 Priority: optional
-Maintainer: m-creations GmbH <info@m-creations.net>
+Maintainer: m-creations GmbH <information@m-creations.com>
 Build-Depends: debhelper-compat (= 13),
                pkg-config,
                libh2o-evloop-dev,
@@ -15,7 +15,7 @@ Build-Depends: debhelper-compat (= 13),
 Rules-Requires-Root: no
 Standards-Version: 4.6.2
 
-Package: libhclo
+Package: libhclo0
 Architecture: any
 Depends: ${shlibs:Depends}, ${misc:Depends}
 Description: h2o-based HTTP server shim for Common Lisp (hclo)
@@ -26,8 +26,11 @@ Description: h2o-based HTTP server shim for Common Lisp (hclo)
 
 Package: libhclo-dev
 Architecture: any
-Depends: libhclo (= ${binary:Version}), ${misc:Depends}
-Description: development header for libhclo
- The hclo.h header matching libhclo. Only needed to regenerate the
- cl-autowrap spec files or to compile C callers; the Common Lisp
- bindings ship pregenerated specs and need only the library package.
+Depends: libhclo0 (= ${binary:Version}), ${misc:Depends}
+Breaks: libhclo (<< 0.8.0~)
+Replaces: libhclo (<< 0.8.0~)
+Description: development files for libhclo
+ The hclo.h header and the link libhclo.so matching libhclo0. Only needed
+ to regenerate the cl-autowrap spec files or to compile C callers; the
+ Common Lisp bindings ship pregenerated specs and need only the library
+ package.

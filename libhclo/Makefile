@@ -15,15 +15,20 @@ TESTS := test_dispatch test_deferred_responses test_streaming_responses test_asy
 test: $(addprefix $(BUILD)/,$(TESTS))
 	@for t in $(TESTS); do echo "=== $$t ==="; $(BUILD)/$$t || exit 1; done
 
+SONAME := libhclo.so.0
+
 lib: $(BUILD)/libhclo.so
 
 $(BUILD)/test_%: test/test_%.c src/hclo.c src/hclo.h test/minunit.h test/test_helpers.h
 	@mkdir -p $(BUILD)
 	$(CC) $(CFLAGS) -o $@ test/test_$*.c src/hclo.c $(LDLIBS)
 
-$(BUILD)/libhclo.so: src/hclo.c src/hclo.h
+$(BUILD)/$(SONAME): src/hclo.c src/hclo.h
 	@mkdir -p $(BUILD)
-	$(CC) $(CFLAGS) -fPIC -shared -o $@ src/hclo.c $(LDLIBS)
+	$(CC) $(CFLAGS) $(LDFLAGS) -fPIC -shared -Wl,-soname,$(SONAME) -o $@ src/hclo.c $(LDLIBS)
+
+$(BUILD)/libhclo.so: $(BUILD)/$(SONAME)
+	ln -sf $(SONAME) $@
 
 clean:
 	rm -rf $(BUILD)

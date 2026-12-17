@@ -7,7 +7,7 @@
 
 (cffi:define-foreign-library libhclo
   (:unix (:or #.(namestring (asdf:system-relative-pathname :hclo "libhclo/build/libhclo.so"))
-              (:default "libhclo")))
+              "libhclo.so.0"))
   (t (:default "libhclo")))
 
 (cffi:use-foreign-library libhclo)
